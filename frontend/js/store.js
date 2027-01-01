@@ -446,7 +446,8 @@
         };
 
         var up = await sb().from('meetings').upsert(row, { onConflict: 'user_id,google_event_id' });
-        if (!up.error) synced += 1;
+        if (up.error) throw new Error('Calendar DB sync error: ' + up.error.message);
+        synced += 1;
       }
 
       await sb().from('profiles').update({
@@ -589,7 +590,8 @@
         };
 
         var up = await sb().from('emails').upsert(row, { onConflict: 'user_id,external_id' });
-        if (!up.error) synced += 1;
+        if (up.error) throw new Error('Gmail DB sync error: ' + up.error.message);
+        synced += 1;
       }
 
       await sb().from('profiles').update({
