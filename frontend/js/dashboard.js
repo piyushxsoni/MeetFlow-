@@ -139,7 +139,7 @@
   }
 
   function hasGoogleToken() {
-    return Boolean(Store.getGoogleToken());
+    return Boolean(Store.getGoogleToken() || Store.hasPermanentGoogleSync());
   }
 
   // Single source of truth for Google Calendar & Gmail status across ALL views
@@ -986,16 +986,23 @@
       }
       return '';
     } else if (action.type === 'email_meeting_invite' && action.to) {
+      await Store.ensureGoogleToken();
       var mNeedle = String(action.meetingTitle || '').toLowerCase();
       var mtgFound = state.meetings.find(function (x) { return mNeedle && x.title.toLowerCase().indexOf(mNeedle) !== -1; }) || state.meetings[state.meetings.length - 1];
       if (!mtgFound) return 'No matching meeting found to send.';
-      var notice = await sendMeetingGmailNotice(mtgFound, extractEmails(action.to), false);
+      var notice = await sendMeetingGmailNotice(mtgFound, extractEmails(action.to), false, 'scheduled');
       if (notice.sentTo.length) return 'Sent meeting link for "' + mtgFound.title + '" via Gmail to: ' + notice.sentTo.join(', ');
       return 'Could not deliver via Gmail: ' + (notice.failed.join('; ') || 'connect Google first.');
     } else if (action.type === 'schedule_meeting' && action.title) {
-      var attendees = Array.isArray(action.attendees) && action.attendees.length
-        ? extractEmails(action.attendees.join(', '))
-        : extractEmails(originalPrompt || '');
+      // Collect attendee emails from every possible field + raw prompt so none are missed
+      var attendeeSources = [];
+      if (Array.isArray(action.attendees)) attendeeSources.push(action.attendees.join(', '));
+      else if (action.attendees) attendeeSources.push(String(action.attendees));
+      if (Array.isArray(action.emails)) attendeeSources.push(action.emails.join(', '));
+      else if (action.emails) attendeeSources.push(String(action.emails));
+      if (action.participants) attendeeSources.push(String(action.participants));
+      if (originalPrompt) attendeeSources.push(String(originalPrompt));
+      var attendees = extractEmails(attendeeSources.join(', '));
 
       var mtg = {
         title: String(action.title).trim(),
@@ -1003,15 +1010,17 @@
         start: action.start || '15:00',
         end: action.end || '15:30',
         location: action.location || 'Video Call',
-        participants: attendees.length ? attendees.join(', ') : 'Self',
-        agenda: 'Scheduled via MeetFlow AI.',
+        participants: attendees.length ? attendees.join(', ') : (action.participants ? String(action.participants).trim() : 'Self'),
+        agenda: action.agenda ? String(action.agenda).trim() : 'Scheduled via MeetFlow AI.',
         color: 'teal',
         status: 'upcoming',
         source: 'manual',
       };
 
+      // Silently refresh Google token if expired so Calendar + Meet + Gmail ALWAYS run automatically
+      var liveToken = await Store.ensureGoogleToken();
       var gResult = null;
-      if (hasGoogleToken()) {
+      if (liveToken) {
         gResult = await Store.pushMeetingToGoogleCalendar(mtg, attendees);
         if (gResult && gResult.id) {
           mtg.googleEventId = gResult.id;
@@ -1027,16 +1036,25 @@
       recordMeetingHistory(savedMtg, 'created', 'Scheduled via MeetFlow AI Assistant' + (attendees.length ? ' · Invited: ' + attendees.join(', ') : ''));
 
       // Auto-send confirmation email to self + invite links to attendees via Gmail!
-      var emailReport = await sendMeetingGmailNotice(savedMtg, attendees, true);
+      var emailReport = await sendMeetingGmailNotice(savedMtg, attendees, true, 'scheduled');
+      if (emailReport.sentTo.length) {
+        recordMeetingHistory(savedMtg, 'invite_sent', 'Gmail sent to: ' + emailReport.sentTo.join(', '));
+      }
       pushNotification({
-        title: 'Meeting Confirmed: ' + savedMtg.title,
-        body: formatReadableDate(savedMtg.date) + ' at ' + formatTime12(savedMtg.start) + (savedMtg.location.indexOf('http') === 0 ? ' · Link ready' : ''),
+        title: 'Meeting Scheduled: ' + savedMtg.title,
+        body: formatReadableDate(savedMtg.date) + ' at ' + formatTime12(savedMtg.start) + (savedMtg.location.indexOf('http') === 0 ? ' · Meet link ready' : ''),
         category: 'meeting',
         targetView: 'meetings',
         toast: false,
+        desktop: true,
       });
 
       var summaryLines = [];
+      if (savedMtg.source === 'google_calendar') {
+        summaryLines.push('Google Calendar: Saved & synced');
+      } else {
+        summaryLines.push('Google Calendar: Connect Google once in Settings to auto-sync & generate Meet links');
+      }
       if (gResult && gResult.meetLink) summaryLines.push('Google Meet link: ' + gResult.meetLink);
       if (emailReport.sentTo.length) summaryLines.push('Gmail sent to: ' + emailReport.sentTo.join(', '));
       if (emailReport.failed.length) summaryLines.push('Gmail note: ' + emailReport.failed.join('; '));
@@ -1090,11 +1108,31 @@
         if (ap === 'am' && hr === 12) hr = 0;
         start = fromMinutes(Math.min(22, Math.max(6, hr)) * 60 + mn);
       }
-      var cleanTitle = rest.replace(/\btomorrow\b|\btoday\b/gi, '').replace(/\bat\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?\b/gi, '').replace(/\s+/g, ' ').trim() || 'New Meeting';
+      var cleanTitle = rest.replace(/\btomorrow\b|\btoday\b/gi, '').replace(/\bat\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?\b/gi, '').replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, '').replace(/\s+/g, ' ').trim() || 'New Meeting';
       var end = fromMinutes(toMinutes(start) + Number(state.preferences.defaultDuration || 30));
-      var savedM = await Store.upsertMeeting(state.userId, { title: cleanTitle, date: date, start: start, end: end, location: 'Video Call', participants: 'TBD', agenda: 'Created from AI Assistant.', color: 'teal', status: 'upcoming' });
+      var fbAttendees = extractEmails(rest);
+      var fbDraft = { title: cleanTitle, date: date, start: start, end: end, location: 'Video Call', participants: fbAttendees.length ? fbAttendees.join(', ') : 'TBD', agenda: 'Created from AI Assistant.', color: 'teal', status: 'upcoming', source: 'manual' };
+      var fbToken = await Store.ensureGoogleToken();
+      var fbGRes = null;
+      if (fbToken) {
+        fbGRes = await Store.pushMeetingToGoogleCalendar(fbDraft, fbAttendees);
+        if (fbGRes && fbGRes.id) {
+          fbDraft.googleEventId = fbGRes.id;
+          fbDraft.source = 'google_calendar';
+          if (fbGRes.meetLink) fbDraft.location = fbGRes.meetLink;
+          else if (fbGRes.htmlLink) fbDraft.location = fbGRes.htmlLink;
+        }
+      }
+      var savedM = await Store.upsertMeeting(state.userId, fbDraft);
       state.meetings.push(savedM);
-      return 'Meeting scheduled:\n• ' + savedM.title + ' — ' + formatReadableDate(savedM.date) + ' at ' + formatTime12(savedM.start);
+      recordMeetingHistory(savedM, 'created', 'Scheduled via MeetFlow AI Assistant');
+      var fbMail = await sendMeetingGmailNotice(savedM, fbAttendees, true, 'scheduled');
+      if (fbMail.sentTo.length) recordMeetingHistory(savedM, 'invite_sent', 'Gmail sent to: ' + fbMail.sentTo.join(', '));
+      var fbOut = ['Meeting scheduled:\n• ' + savedM.title + ' — ' + formatReadableDate(savedM.date) + ' at ' + formatTime12(savedM.start)];
+      if (fbGRes && fbGRes.meetLink) fbOut.push('• Google Meet: ' + fbGRes.meetLink);
+      if (fbMail.sentTo.length) fbOut.push('• Gmail sent to: ' + fbMail.sentTo.join(', '));
+      else if (fbMail.failed.length) fbOut.push('• Gmail note: ' + fbMail.failed[0]);
+      return fbOut.join('\n');
     }
 
     if (lower.indexOf('free') !== -1 || lower.indexOf('slot') !== -1) {
@@ -2746,8 +2784,20 @@
               : gs === 'linked'
                 ? '<div style="display:flex;align-items:center;gap:8px;"><span class="chip chip-emerald">Connected</span><button type="button" class="btn btn-outline btn-sm" id="set-conn-gmail">Refresh Sync</button></div>'
                 : '<button type="button" class="btn btn-outline btn-sm" id="set-conn-gmail">Connect</button>';
+            var rStatus = Store.getGoogleRefreshStatus();
+            var refreshBadge = (rStatus.hasRefreshToken && rStatus.secretsConfigured)
+              ? '<span class="chip chip-emerald" style="margin-left:6px;">Auto-Refresh Active</span>'
+              : (rStatus.hasRefreshToken && !rStatus.secretsConfigured)
+                ? '<span class="chip chip-amber" style="margin-left:6px;">Add Secrets</span>'
+                : '';
             var discRow = gs !== 'disconnected'
-              ? '<div class="setting-row"><div><div class="setting-title">Google Account Link</div><div class="setting-desc">Disconnect removes local Google sync token without deleting your synced data.</div></div><button type="button" class="btn btn-outline btn-sm" id="set-disconnect-google">Disconnect</button></div>'
+              ? '<div class="setting-row"><div><div class="setting-title">Google Account Link' + refreshBadge + '</div><div class="setting-desc">' +
+                  ((rStatus.hasRefreshToken && rStatus.secretsConfigured)
+                    ? 'Permanent token refresh is active — Calendar, Meet &amp; Gmail stay connected automatically.'
+                    : (rStatus.hasRefreshToken && !rStatus.secretsConfigured)
+                      ? 'Refresh token saved! Add GOOGLE_CLIENT_ID &amp; GOOGLE_CLIENT_SECRET in Supabase Edge Function secrets to enable forever auto-refresh.'
+                      : 'Click Refresh Sync once to enable permanent automatic token refresh (no more 55-min expiry).') +
+                '</div></div><button type="button" class="btn btn-outline btn-sm" id="set-disconnect-google">Disconnect</button></div>'
               : '';
             return '<div class="setting-row"><div><div class="setting-title">Google Calendar (High Priority)</div><div class="setting-desc">' + calSub + '</div></div>' + calRight + '</div>' +
                    '<div class="setting-row"><div><div class="setting-title">Gmail</div><div class="setting-desc">' + mailSub + '</div></div>' + mailRight + '</div>' +
@@ -2933,6 +2983,10 @@
       if (!session || !session.user) { window.location.href = 'signin.html'; return; }
       currentUser = session.user;
       Store.captureProviderToken(session);
+      // Persist any newly captured Google refresh_token & silently renew expired access_token before boot
+      await Store.flushPendingRefreshToken();
+      await Store.checkGoogleRefreshStatus();
+      await Store.ensureGoogleToken();
       state = await Store.loadAll(currentUser);
       ui.selectedEmailId = state.emails.length ? state.emails[0].id : null;
       updateChrome();

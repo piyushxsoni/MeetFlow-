@@ -10,6 +10,9 @@
 
   var GOOGLE_TOKEN_KEY = 'meetflow_google_provider_token_v1';
   var GOOGLE_TOKEN_EXP_KEY = 'meetflow_google_provider_token_exp_v1';
+  var GOOGLE_REFRESH_STAGED_KEY = 'meetflow_pending_google_refresh_v1';
+  var googleStatus = { hasRefreshToken: false, secretsConfigured: false, checked: false };
+  var refreshInFlight = null;
   var GOOGLE_SCOPES = [
     'https://www.googleapis.com/auth/calendar.events',
     'https://www.googleapis.com/auth/gmail.modify',
@@ -265,8 +268,16 @@
     addDaysISO: addDaysISO,
     formatDateISO: formatDateISO,
 
-    // Google OAuth Provider Token helpers (persisted across reloads for ~55 min, cleared on sign out)
+    // Google OAuth Provider Token helpers (short-lived access token in localStorage;
+    // permanent refresh_token is uploaded immediately to locked server table via google-oauth Edge Function)
     captureProviderToken: function (session) {
+      if (session && session.provider_refresh_token) {
+        try {
+          sessionStorage.setItem(GOOGLE_REFRESH_STAGED_KEY, session.provider_refresh_token);
+        } catch (e) { /* ignore */ }
+        // Fire-and-forget upload to secure server table (clears sessionStorage on success)
+        Store.flushPendingRefreshToken().catch(function () { /* non-fatal */ });
+      }
       if (session && session.provider_token) {
         try {
           localStorage.setItem(GOOGLE_TOKEN_KEY, session.provider_token);
@@ -290,11 +301,107 @@
         return null;
       }
     },
+    hasPermanentGoogleSync: function () {
+      return Boolean(googleStatus.hasRefreshToken && googleStatus.secretsConfigured);
+    },
+    getGoogleRefreshStatus: function () {
+      return Object.assign({}, googleStatus);
+    },
     clearGoogleToken: function () {
       try {
         localStorage.removeItem(GOOGLE_TOKEN_KEY);
         localStorage.removeItem(GOOGLE_TOKEN_EXP_KEY);
       } catch (e) { /* ignore */ }
+    },
+    callGoogleOAuthFn: async function (body) {
+      var cfg = window.MEETFLOW_SUPABASE_CONFIG;
+      if (!cfg) throw new Error('Supabase config missing.');
+      var sessRes = await sb().auth.getSession();
+      var jwt = sessRes && sessRes.data && sessRes.data.session ? sessRes.data.session.access_token : null;
+      if (!jwt) throw new Error('Not signed in.');
+      var res = await fetch(cfg.url + '/functions/v1/google-oauth', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          apikey: cfg.publishableKey,
+          Authorization: 'Bearer ' + jwt,
+        },
+        body: JSON.stringify(body || {}),
+      });
+      var data = await res.json().catch(function () { return {}; });
+      if (!res.ok) throw new Error(data.error || data.message || ('google-oauth HTTP ' + res.status));
+      return data;
+    },
+    flushPendingRefreshToken: async function () {
+      var staged = null;
+      try { staged = sessionStorage.getItem(GOOGLE_REFRESH_STAGED_KEY); } catch (e) { /* ignore */ }
+      if (!staged) return false;
+      try {
+        var res = await Store.callGoogleOAuthFn({ action: 'save_refresh_token', refresh_token: staged });
+        if (res && res.saved) {
+          try { sessionStorage.removeItem(GOOGLE_REFRESH_STAGED_KEY); } catch (e) { /* ignore */ }
+          googleStatus.hasRefreshToken = true;
+          googleStatus.secretsConfigured = Boolean(res.secrets_configured);
+          googleStatus.checked = true;
+          return true;
+        }
+      } catch (e) {
+        console.warn('Could not persist Google refresh token:', e);
+      }
+      return false;
+    },
+    checkGoogleRefreshStatus: async function () {
+      try {
+        var data = await Store.callGoogleOAuthFn({ action: 'status' });
+        googleStatus.hasRefreshToken = Boolean(data && data.has_refresh_token);
+        googleStatus.secretsConfigured = Boolean(data && data.secrets_configured);
+        googleStatus.checked = true;
+        return Object.assign({}, googleStatus);
+      } catch (e) {
+        return Object.assign({}, googleStatus);
+      }
+    },
+    // Always returns a fresh, valid Google access_token — silently refreshes via Edge Function when expired!
+    ensureGoogleToken: async function (forceRefresh) {
+      if (!forceRefresh) {
+        try {
+          var existing = localStorage.getItem(GOOGLE_TOKEN_KEY);
+          var exp = Number(localStorage.getItem(GOOGLE_TOKEN_EXP_KEY) || '0');
+          // Keep 2-minute safety buffer before expiry
+          if (existing && (!exp || Date.now() < exp - 120000)) {
+            return existing;
+          }
+        } catch (e) { /* ignore */ }
+      }
+      if (refreshInFlight) return refreshInFlight;
+      refreshInFlight = (async function () {
+        try {
+          await Store.flushPendingRefreshToken();
+          var data = await Store.callGoogleOAuthFn({ action: 'refresh' });
+          if (data && data.ok && data.access_token) {
+            var ttlSec = Math.max(300, Number(data.expires_in || 3500) - 120);
+            try {
+              localStorage.setItem(GOOGLE_TOKEN_KEY, data.access_token);
+              localStorage.setItem(GOOGLE_TOKEN_EXP_KEY, String(Date.now() + ttlSec * 1000));
+            } catch (e) { /* ignore */ }
+            googleStatus.hasRefreshToken = true;
+            googleStatus.secretsConfigured = true;
+            googleStatus.checked = true;
+            return data.access_token;
+          }
+          if (data && data.code === 'missing_secrets') {
+            googleStatus.secretsConfigured = false;
+          } else if (data && (data.code === 'no_refresh_token' || data.code === 'revoked')) {
+            googleStatus.hasRefreshToken = false;
+          }
+          return null;
+        } catch (e) {
+          return null;
+        } finally {
+          refreshInFlight = null;
+        }
+      })();
+      return refreshInFlight;
     },
 
     // Auth Methods
@@ -356,8 +463,10 @@
       };
       if (includeWorkspaceScopes === true) {
         opts.scopes = GOOGLE_SCOPES;
-        // Do NOT force prompt:'consent' every time — let Google skip consent once already granted
-        opts.queryParams = { access_type: 'offline' };
+        // Request offline refresh_token; prompt:'consent' only when we don't have one stored server-side yet
+        opts.queryParams = googleStatus.hasRefreshToken
+          ? { access_type: 'offline' }
+          : { access_type: 'offline', prompt: 'consent' };
       } else {
         // Basic login only — smooth redirect, never traps user on unverified sensitive-scope screens
         opts.queryParams = {};
@@ -395,7 +504,7 @@
 
     // Google Calendar Sync (Real Google Calendar REST v3 -> Supabase meetings)
     syncGoogleCalendar: async function (userId) {
-      var token = Store.getGoogleToken();
+      var token = await Store.ensureGoogleToken();
       if (!token) throw new Error('GOOGLE_NOT_CONNECTED');
 
       var timeMin = new Date(Date.now() - 7 * 86400000).toISOString();
@@ -406,6 +515,11 @@
         '&timeMax=' + encodeURIComponent(timeMax);
 
       var res = await fetch(url, { headers: { Authorization: 'Bearer ' + token } });
+      if (res.status === 401) {
+        Store.clearGoogleToken();
+        token = await Store.ensureGoogleToken(true);
+        if (token) res = await fetch(url, { headers: { Authorization: 'Bearer ' + token } });
+      }
       if (!res.ok) {
         if (res.status === 401) { Store.clearGoogleToken(); throw new Error('GOOGLE_TOKEN_EXPIRED'); }
         var calErrDetail = '';
@@ -481,7 +595,7 @@
 
     // Push newly created meeting to real Google Calendar (auto-creates Google Meet link + invites attendees)
     pushMeetingToGoogleCalendar: async function (meeting, attendeeEmails) {
-      var token = Store.getGoogleToken();
+      var token = await Store.ensureGoogleToken();
       if (!token) return null;
 
       var startISO = meeting.date + 'T' + meeting.start + ':00';
@@ -556,7 +670,7 @@
 
     // Update an existing Google Calendar event (keeps attendees & sends Calendar invite updates)
     updateGoogleCalendarEvent: async function (googleEventId, meeting, attendeeEmails) {
-      var token = Store.getGoogleToken();
+      var token = await Store.ensureGoogleToken();
       if (!token || !googleEventId) return null;
 
       var startISO = meeting.date + 'T' + meeting.start + ':00';
@@ -598,7 +712,7 @@
 
     // Delete an event from Google Calendar (notifies attendees when requested)
     deleteGoogleCalendarEvent: async function (googleEventId, notifyAttendees) {
-      var token = Store.getGoogleToken();
+      var token = await Store.ensureGoogleToken();
       if (!token || !googleEventId) return false;
       var res = await fetch(
         'https://www.googleapis.com/calendar/v3/calendars/primary/events/' + encodeURIComponent(googleEventId) +
@@ -613,13 +727,23 @@
 
     // Gmail Inbox Sync (Real Gmail REST v1 -> Supabase emails)
     syncGmailInbox: async function (userId) {
-      var token = Store.getGoogleToken();
+      var token = await Store.ensureGoogleToken();
       if (!token) throw new Error('GOOGLE_NOT_CONNECTED');
 
       var listRes = await fetch(
         'https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=25&labelIds=INBOX',
         { headers: { Authorization: 'Bearer ' + token } }
       );
+      if (listRes.status === 401) {
+        Store.clearGoogleToken();
+        token = await Store.ensureGoogleToken(true);
+        if (token) {
+          listRes = await fetch(
+            'https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=25&labelIds=INBOX',
+            { headers: { Authorization: 'Bearer ' + token } }
+          );
+        }
+      }
       if (!listRes.ok) {
         if (listRes.status === 401) { Store.clearGoogleToken(); throw new Error('GOOGLE_TOKEN_EXPIRED'); }
         var gmailErrDetail = '';
@@ -680,9 +804,9 @@
       return { count: synced, emails: (fresh.data || []).map(mapEmail) };
     },
 
-    // Send real email through Gmail API when connected — throws exact error on failure
+    // Send real email through Gmail API when connected — auto-refreshes expired tokens & retries once on 401
     sendViaGmail: async function (to, subject, body, fromEmail) {
-      var token = Store.getGoogleToken();
+      var token = await Store.ensureGoogleToken();
       if (!token) {
         return { sent: false, reason: 'no_token' };
       }
@@ -702,6 +826,7 @@
         body
       );
       var rawMime = headers.join('\r\n');
+      var payloadBody = JSON.stringify({ raw: base64UrlEncode(rawMime) });
 
       var res = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
         method: 'POST',
@@ -709,8 +834,23 @@
           Authorization: 'Bearer ' + token,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ raw: base64UrlEncode(rawMime) }),
+        body: payloadBody,
       });
+
+      if (res.status === 401) {
+        Store.clearGoogleToken();
+        var freshToken = await Store.ensureGoogleToken(true);
+        if (freshToken) {
+          res = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
+            method: 'POST',
+            headers: {
+              Authorization: 'Bearer ' + freshToken,
+              'Content-Type': 'application/json',
+            },
+            body: payloadBody,
+          });
+        }
+      }
 
       if (!res.ok) {
         var detail = '';
@@ -731,7 +871,7 @@
 
     // 2-Way Gmail Label Sync (Read/Unread, Star/Unstar)
     modifyGmailLabels: async function (externalId, addLabels, removeLabels) {
-      var token = Store.getGoogleToken();
+      var token = await Store.ensureGoogleToken();
       if (!token || !externalId) return false;
       try {
         var res = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/' + encodeURIComponent(externalId) + '/modify', {
@@ -747,7 +887,7 @@
 
     // 2-Way Gmail Trash (moves real Gmail message to Trash)
     trashGmailMessage: async function (externalId) {
-      var token = Store.getGoogleToken();
+      var token = await Store.ensureGoogleToken();
       if (!token || !externalId) return false;
       try {
         var res = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/' + encodeURIComponent(externalId) + '/trash', {
@@ -848,9 +988,12 @@
       };
     },
 
-    // Clear Google token & mark disconnected in Supabase profiles
+    // Clear Google token & revoke stored server refresh token without deleting synced data
     disconnectGoogle: async function (userId) {
       Store.clearGoogleToken();
+      try { sessionStorage.removeItem(GOOGLE_REFRESH_STAGED_KEY); } catch (e) { /* ignore */ }
+      googleStatus.hasRefreshToken = false;
+      try { await Store.callGoogleOAuthFn({ action: 'disconnect' }); } catch (e) { /* ignore */ }
       var res = await sb().from('profiles').update({
         google_connected: false,
       }).eq('id', userId);

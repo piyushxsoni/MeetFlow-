@@ -16,7 +16,7 @@
     projectRef: 'qadvirpbfkrvqrielooo',
   };
 
-  // Capture Google OAuth provider_token from URL hash BEFORE Supabase strips it
+  // Capture Google OAuth provider_token & provider_refresh_token from URL hash BEFORE Supabase strips it
   try {
     var hash = window.location.hash ? window.location.hash.replace(/^#/, '') : '';
     if (hash) {
@@ -25,6 +25,11 @@
       if (pToken) {
         localStorage.setItem('meetflow_google_provider_token_v1', pToken);
         localStorage.setItem('meetflow_google_provider_token_exp_v1', String(Date.now() + 55 * 60 * 1000));
+      }
+      var pRefresh = hp.get('provider_refresh_token');
+      if (pRefresh) {
+        // Staged briefly in sessionStorage until store.js uploads it securely to the server & deletes it
+        sessionStorage.setItem('meetflow_pending_google_refresh_v1', pRefresh);
       }
     }
   } catch (e) { /* ignore storage errors */ }
