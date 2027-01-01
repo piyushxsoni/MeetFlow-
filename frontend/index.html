@@ -10,45 +10,70 @@
   <meta name="author" content="MeetFlow AI">
   <meta name="robots" content="index, follow">
   <link rel="canonical" href="https://meetflow-amber.vercel.app/">
+  <link rel="icon" href="/favicon.ico" sizes="any">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
   <link rel="manifest" href="/site.webmanifest">
 
   <!-- Open Graph / Social Sharing -->
   <meta property="og:type" content="website">
+  <meta property="og:locale" content="en_US">
   <meta property="og:site_name" content="MeetFlow AI">
   <meta property="og:title" content="MeetFlow AI — Your Workday, Organized.">
   <meta property="og:description" content="Manage meetings, Google Calendar, Gmail, tasks, and smart reminders in one intelligent workspace.">
   <meta property="og:url" content="https://meetflow-amber.vercel.app/">
-  <meta property="og:image" content="https://meetflow-amber.vercel.app/og-image.svg">
+  <meta property="og:image" content="https://meetflow-amber.vercel.app/og-image.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="MeetFlow AI — AI-powered Calendar, Meetings, Gmail, and Tasks workspace">
 
   <!-- Twitter Card -->
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="MeetFlow AI — Your Workday, Organized.">
   <meta name="twitter:description" content="AI-powered Calendar, Meeting, Gmail and Task workspace.">
-  <meta name="twitter:image" content="https://meetflow-amber.vercel.app/og-image.svg">
+  <meta name="twitter:image" content="https://meetflow-amber.vercel.app/og-image.png">
+  <meta name="twitter:image:alt" content="MeetFlow AI — Your Workday, Organized.">
 
   <!-- Structured Data (JSON-LD) -->
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
-    "@type": "SoftwareApplication",
-    "name": "MeetFlow AI",
-    "applicationCategory": "ProductivityApplication",
-    "operatingSystem": "Web",
-    "url": "https://meetflow-amber.vercel.app/",
-    "description": "AI-powered Calendar, Meeting, Gmail, and Task productivity workspace.",
-    "offers": {
-      "@type": "Offer",
-      "price": "0",
-      "priceCurrency": "USD"
-    },
-    "featureList": [
-      "AI Assistant powered by Gemini",
-      "Google Calendar & Meet link sync",
-      "Gmail inbox sync, AI summaries & drafts",
-      "3-column Kanban task board",
-      "3-stage automatic meeting reminders",
-      "Meeting history organized by year and month"
+    "@graph": [
+      {
+        "@type": "Organization",
+        "name": "MeetFlow AI",
+        "url": "https://meetflow-amber.vercel.app/",
+        "logo": "https://meetflow-amber.vercel.app/icon-512.png"
+      },
+      {
+        "@type": "WebSite",
+        "name": "MeetFlow AI",
+        "url": "https://meetflow-amber.vercel.app/",
+        "inLanguage": "en"
+      },
+      {
+        "@type": "SoftwareApplication",
+        "name": "MeetFlow AI",
+        "applicationCategory": "ProductivityApplication",
+        "operatingSystem": "Web",
+        "url": "https://meetflow-amber.vercel.app/",
+        "image": "https://meetflow-amber.vercel.app/og-image.png",
+        "description": "AI-powered Calendar, Meeting, Gmail, and Task productivity workspace.",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        },
+        "featureList": [
+          "AI Assistant powered by Gemini",
+          "Google Calendar & Meet link sync",
+          "Gmail inbox sync, AI summaries & drafts",
+          "3-column Kanban task board",
+          "3-stage automatic meeting reminders",
+          "Meeting history organized by year and month"
+        ]
+      }
     ]
   }
   </script>

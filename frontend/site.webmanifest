@@ -1,12 +1,28 @@
 {
+  "id": "/",
   "name": "MeetFlow AI — Calendar, Meeting & Email Assistant",
   "short_name": "MeetFlow AI",
   "description": "Manage your meetings, Google Calendar, Gmail, tasks, and smart reminders in one AI-powered productivity workspace.",
+  "lang": "en",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#F8FAF9",
   "theme_color": "#0F766E",
+  "categories": ["productivity", "business"],
   "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
     {
       "src": "/favicon.svg",
       "sizes": "any",
