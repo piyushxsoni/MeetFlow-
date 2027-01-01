@@ -317,18 +317,35 @@
     });
   }
 
+  var firedAlertKeys = {};
+
   async function pushNotification(opts) {
     if (!state.userId) return;
+    if (opts.dedupeKey && firedAlertKeys[opts.dedupeKey]) return;
     try {
       var saved = await Store.createNotification(state.userId, opts);
+      if (opts.dedupeKey) firedAlertKeys[opts.dedupeKey] = true;
       if (saved) {
         var exists = state.notifications.some(function (x) { return x.id === saved.id; });
         if (!exists) state.notifications.unshift(saved);
         renderNotificationsPanel();
         if (opts.toast !== false) showToast(opts.title + (opts.body ? ' — ' + opts.body : ''), 'success');
         if (opts.desktop !== false) fireDesktopNotification(opts.title, opts.body || '');
+        if (modal.hidden && ui.view === 'reminders') renderReminders();
       }
-    } catch (e) { /* ignore duplicate dedupe conflicts */ }
+    } catch (e) {
+      if (e && e.code === '23505') {
+        if (opts.dedupeKey) firedAlertKeys[opts.dedupeKey] = true;
+        return;
+      }
+      console.warn('Notification save failed:', e);
+      // Still show live toast & desktop alert for time-sensitive reminders even if DB write fails
+      if (opts.toast !== false && (opts.category === 'meeting' || opts.category === 'reminder')) {
+        if (opts.dedupeKey) firedAlertKeys[opts.dedupeKey] = true;
+        showToast(opts.title + (opts.body ? ' — ' + opts.body : ''), 'success');
+        if (opts.desktop !== false) fireDesktopNotification(opts.title, opts.body || '');
+      }
+    }
   }
 
   async function recordMeetingHistory(meeting, action, summary) {
@@ -422,14 +439,21 @@
   }
 
   // 3-Stage Meeting Reminder Schedule (within the final 1 hour before any meeting):
-  //   1) 40 min before meeting (20 min into the final hour)
-  //   2) 20 min before meeting (40 min into the final hour)
-  //   3)  5 min before meeting (final reminder)
+  // Non-overlapping catch-up windows ensure no stage is silently skipped if a tab opens late:
+  //   1) 40 min before meeting (fires between 41m and 21m before start)
+  //   2) 20 min before meeting (fires between 21m and 6m before start)
+  //   3)  5 min before meeting (fires between 6m before and 1m after start)
   var MEETING_ALERT_STAGES = [
-    { key: '40', targetMin: 40, minWin: 38, maxWin: 41, label: '1st of 3 reminders', titlePrefix: 'In 40 min' },
-    { key: '20', targetMin: 20, minWin: 18, maxWin: 21, label: '2nd of 3 reminders', titlePrefix: 'In 20 min' },
-    { key: '5',  targetMin: 5,  minWin: 0,  maxWin: 6,  label: 'Final reminder (3rd of 3)', titlePrefix: 'In 5 min' },
+    { key: '40', targetMin: 40, minWin: 21, maxWin: 41, strictMin: true,  label: '1st of 3 reminders',       titlePrefix: 'Meeting in ~40 min' },
+    { key: '20', targetMin: 20, minWin: 6,  maxWin: 21, strictMin: true,  label: '2nd of 3 reminders',       titlePrefix: 'Meeting in ~20 min' },
+    { key: '5',  targetMin: 5,  minWin: -1, maxWin: 6,  strictMin: false, label: 'Final reminder (3rd of 3)', titlePrefix: 'Meeting in 5 min' },
   ];
+
+  function matchesAlertStage(diffMin, stage) {
+    return stage.strictMin
+      ? (diffMin > stage.minWin && diffMin <= stage.maxWin)
+      : (diffMin >= stage.minWin && diffMin <= stage.maxWin);
+  }
 
   function playAlertChime() {
     try {
@@ -475,14 +499,14 @@
         if (diffMin < -1 || diffMin > 60) return;
 
         MEETING_ALERT_STAGES.forEach(function (stage) {
-          if (diffMin >= stage.minWin && diffMin <= stage.maxWin) {
+          if (matchesAlertStage(diffMin, stage)) {
             var remainingLabel = diffMin <= 0.5 ? 'starting now' : Math.ceil(diffMin) + ' min left';
             var dedupeKey = 'mtg_stage_' + stage.key + '_' + m.id + '_' + m.date + '_' + m.start;
             var alreadyInList = state.notifications.some(function (n) { return n.dedupeKey === dedupeKey; });
-            if (!alreadyInList) {
+            if (!alreadyInList && !firedAlertKeys[dedupeKey]) {
               playAlertChime();
               pushNotification({
-                title: stage.titlePrefix + ': ' + m.title,
+                title: (diffMin <= 0.5 ? 'Starting now' : 'In ' + Math.ceil(diffMin) + ' min') + ': ' + m.title,
                 body: 'Starts at ' + formatTime12(m.start) + ' (' + remainingLabel + ') · ' + stage.label,
                 category: 'meeting',
                 targetView: 'calendar',
@@ -503,7 +527,7 @@
       if (diff >= 0 && diff <= 10) {
         var remKey = 'rem_due_' + r.id + '_' + r.date + '_' + r.time;
         var exists = state.notifications.some(function (n) { return n.dedupeKey === remKey; });
-        if (!exists) {
+        if (!exists && !firedAlertKeys[remKey]) {
           playAlertChime();
           pushNotification({
             title: 'Reminder: ' + r.title,
@@ -517,6 +541,9 @@
         }
       }
     });
+
+    // Keep countdown & Sent/Scheduled badges live while viewing Smart Reminders
+    if (modal.hidden && ui.view === 'reminders') renderReminders();
   }
 
   // Automatic silent Google Calendar & Gmail background sync
@@ -2268,8 +2295,15 @@
               '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;">' +
                 MEETING_ALERT_STAGES.map(function (st) {
                   var dedupe = 'mtg_stage_' + st.key + '_' + nextMeeting.id + '_' + nextMeeting.date + '_' + nextMeeting.start;
-                  var sent = state.notifications.some(function (n) { return n.dedupeKey === dedupe; });
-                  var badge = sent ? '<span class="chip chip-emerald">Sent</span>' : minsLeft < st.minWin ? '<span class="chip chip-slate">Passed</span>' : '<span class="chip chip-amber">Scheduled</span>';
+                  var sent = state.notifications.some(function (n) { return n.dedupeKey === dedupe; }) || Boolean(firedAlertKeys[dedupe]);
+                  var diffExact = (meetingStartMs(nextMeeting) - nowMs) / 60000;
+                  var badge = sent
+                    ? '<span class="chip chip-emerald">Sent</span>'
+                    : matchesAlertStage(diffExact, st)
+                      ? '<span class="chip chip-teal">Active now</span>'
+                      : diffExact <= st.minWin
+                        ? '<span class="chip chip-slate">Passed</span>'
+                        : '<span class="chip chip-amber">Scheduled</span>';
                   var desc = st.key === '40' ? '40 min before (20m mark)' : st.key === '20' ? '20 min before (40m mark)' : '5 min before (final)';
                   return '<div style="padding:10px 12px;border:1px solid var(--color-border);border-radius:var(--radius-md);background:var(--color-bg);display:flex;align-items:center;justify-content:space-between;gap:8px;">' +
                     '<span style="font-size:12.5px;font-weight:500;">' + desc + '</span>' + badge +
@@ -2280,8 +2314,12 @@
           : '<div class="panel-meta">No upcoming meetings scheduled right now. Add a meeting to activate 3-stage alerts.</div>') +
       '</div>';
 
+    var desktopGranted = ('Notification' in window) && Notification.permission === 'granted' && state.preferences.browserNotifications;
     appContent.innerHTML =
-      '<div class="view-header"><div><h2 class="view-title">Smart Reminders</h2><p class="view-subtitle">Automatic 3-stage meeting alerts plus custom reminders.</p></div><div class="view-actions"><button type="button" class="btn btn-primary btn-sm" id="rem-new-btn">+ New Reminder</button></div></div>' +
+      '<div class="view-header"><div><h2 class="view-title">Smart Reminders</h2><p class="view-subtitle">Automatic 3-stage meeting alerts plus custom reminders.</p></div><div class="view-actions">' +
+        (!desktopGranted ? '<button type="button" class="btn btn-outline btn-sm" id="rem-enable-desktop">Enable Desktop Alerts</button>' : '<span class="chip chip-emerald">Desktop Alerts On</span>') +
+        '<button type="button" class="btn btn-outline btn-sm" id="rem-test-btn">Test Alert</button>' +
+        '<button type="button" class="btn btn-primary btn-sm" id="rem-new-btn">+ New Reminder</button></div></div>' +
       autoCardHtml +
       '<div class="filter-bar"><div class="pill-group">' + ['all', 'active', 'paused'].map(function (f) { return '<button type="button" class="filter-pill' + (ui.reminderFilter === f ? ' active' : '') + '" data-rem-filter="' + f + '">' + (f.charAt(0).toUpperCase() + f.slice(1)) + '</button>'; }).join('') + '</div><span class="panel-meta">' + list.length + ' custom reminder(s)</span></div>' +
       '<div class="panel">' + (list.length ? '<div class="item-list">' + list.map(function (r) {
@@ -2297,6 +2335,40 @@
           showToast(autoToggle.checked ? '3-stage meeting alerts enabled!' : 'Meeting alerts paused.', 'success');
           if (autoToggle.checked) checkDueAlerts();
         } catch (err) { handleDbError(err); }
+      });
+    }
+
+    var remEnableBtn = appContent.querySelector('#rem-enable-desktop');
+    if (remEnableBtn) {
+      remEnableBtn.addEventListener('click', async function () {
+        if (!('Notification' in window)) {
+          showToast('Desktop notifications are not supported in this browser.', 'error');
+          return;
+        }
+        var perm = await Notification.requestPermission();
+        if (perm === 'granted') {
+          state.preferences.browserNotifications = true;
+          try { await Store.saveProfile(state.userId, state.profile, state.preferences); } catch (e) { /* ignore */ }
+          showToast('Desktop alerts enabled! You will now get popups on any tab.', 'success');
+          renderReminders();
+        } else {
+          showToast('Notification permission denied — allow it in browser site settings.', 'error');
+        }
+      });
+    }
+
+    var remTestBtn = appContent.querySelector('#rem-test-btn');
+    if (remTestBtn) {
+      remTestBtn.addEventListener('click', function () {
+        playAlertChime();
+        pushNotification({
+          title: 'Test Meeting Alert',
+          body: '3-stage reminder bell, chime & desktop popup are working!',
+          category: 'reminder',
+          targetView: 'reminders',
+          toast: true,
+          desktop: true,
+        });
       });
     }
 
