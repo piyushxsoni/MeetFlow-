@@ -563,20 +563,72 @@
     if (modal.hidden && ui.view === 'reminders') renderReminders();
   }
 
-  // Automatic silent Google Calendar & Gmail background sync
-  async function runAutoBackgroundSync() {
-    if (isAutoSyncing || !hasGoogleToken() || !state.userId) return;
+  var lastAutoSyncAt = 0;
+  var syncFailStreak = 0;
+  var BASE_SYNC_MS = 180000;      // 3 min normal cadence
+  var MAX_SYNC_MS = 900000;       // 15 min max exponential backoff
+  var VISIBILITY_COOLDOWN_MS = 45000; // avoid hammering Google on rapid tab switches
+
+  function scheduleNextAutoSync() {
+    if (autoSyncTimer) window.clearTimeout(autoSyncTimer);
+    var delay = Math.min(MAX_SYNC_MS, BASE_SYNC_MS * Math.pow(2, Math.min(syncFailStreak, 3)));
+    autoSyncTimer = window.setTimeout(function () {
+      if (!document.hidden) {
+        runAutoBackgroundSync('interval');
+      } else {
+        scheduleNextAutoSync();
+      }
+    }, delay);
+  }
+
+  function isUserTyping() {
+    var el = document.activeElement;
+    if (!el) return false;
+    var tag = (el.tagName || '').toUpperCase();
+    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
+  }
+
+  // Efficient parallel Google Calendar & Gmail background sync with diff-only re-render & backoff
+  async function runAutoBackgroundSync(reason) {
+    if (isAutoSyncing || !state.userId) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setSyncStatus('offline', 'Offline');
+      scheduleNextAutoSync();
+      return;
+    }
+    var nowMs = Date.now();
+    if (reason === 'visibility' && nowMs - lastAutoSyncAt < VISIBILITY_COOLDOWN_MS) return;
+
+    var token = await Store.ensureGoogleToken();
+    if (!token) {
+      setSyncStatus('online', 'Live Sync');
+      scheduleNextAutoSync();
+      return;
+    }
+
     isAutoSyncing = true;
-    setSyncStatus('syncing', 'Auto-syncing...');
+    lastAutoSyncAt = nowMs;
+    setSyncStatus('syncing', 'Syncing...');
+
     var prevMeetingIds = {};
     state.meetings.forEach(function (m) { if (m.googleEventId) prevMeetingIds[m.googleEventId] = true; });
     var prevEmailIds = {};
     state.emails.forEach(function (e) { if (e.externalId) prevEmailIds[e.externalId] = true; });
 
-    try {
-      var calRes = await Store.syncGoogleCalendar(state.userId);
-      state.meetings = calRes.meetings;
+    // Run Calendar + Gmail sync in PARALLEL for 2x faster background refresh
+    var results = await Promise.allSettled([
+      Store.syncGoogleCalendar(state.userId),
+      Store.syncGmailInbox(state.userId),
+    ]);
+    var calOutcome = results[0];
+    var mailOutcome = results[1];
+    var anyChanged = false;
+    var failCount = 0;
+
+    if (calOutcome.status === 'fulfilled' && calOutcome.value) {
+      state.meetings = calOutcome.value.meetings;
       state.profile.lastCalendarSync = new Date().toISOString();
+      if (calOutcome.value.changed) anyChanged = true;
       var newEvents = state.meetings.filter(function (m) { return m.googleEventId && !prevMeetingIds[m.googleEventId]; });
       if (newEvents.length) {
         newEvents.forEach(function (ev) {
@@ -591,12 +643,14 @@
           toast: true,
         });
       }
-    } catch (e) { /* silent unless token expired */ }
+    } else {
+      failCount += 1;
+    }
 
-    try {
-      var mailRes = await Store.syncGmailInbox(state.userId);
-      state.emails = mailRes.emails;
+    if (mailOutcome.status === 'fulfilled' && mailOutcome.value) {
+      state.emails = mailOutcome.value.emails;
       state.profile.lastGmailSync = new Date().toISOString();
+      if (mailOutcome.value.changed) anyChanged = true;
       var newUnread = state.emails.filter(function (e) { return e.externalId && !prevEmailIds[e.externalId] && e.unread; });
       if (newUnread.length) {
         pushNotification({
@@ -608,35 +662,57 @@
           toast: true,
         });
       }
-    } catch (e) { /* silent */ }
+    } else {
+      failCount += 1;
+    }
 
     isAutoSyncing = false;
-    setSyncStatus('online', 'Live Sync');
+    if (failCount === 2) {
+      syncFailStreak = Math.min(syncFailStreak + 1, 3);
+      setSyncStatus('offline', 'Sync retrying');
+    } else {
+      syncFailStreak = 0;
+      setSyncStatus('online', 'Live Sync');
+    }
+
     updateChrome();
-    if (modal.hidden && ['overview', 'calendar', 'inbox', 'meetings'].indexOf(ui.view) !== -1) {
+    // Only re-render when real data changed AND user isn't typing or editing inside a modal
+    if (anyChanged && modal.hidden && !isUserTyping() && ['overview', 'calendar', 'inbox', 'meetings'].indexOf(ui.view) !== -1) {
       renderView();
     }
+    scheduleNextAutoSync();
   }
 
   function startBackgroundAutomation() {
     if (alertTimer) window.clearInterval(alertTimer);
-    if (autoSyncTimer) window.clearInterval(autoSyncTimer);
+    if (autoSyncTimer) window.clearTimeout(autoSyncTimer);
 
     checkDueAlerts();
     alertTimer = window.setInterval(checkDueAlerts, 30000);
 
-    // Auto-sync immediately when dashboard opens if Google token is active
+    // Kick off first smart sync right after boot if Google is connected
     if (hasGoogleToken()) {
-      window.setTimeout(runAutoBackgroundSync, 300);
+      window.setTimeout(function () { runAutoBackgroundSync('boot'); }, 350);
+    } else {
+      scheduleNextAutoSync();
     }
-    autoSyncTimer = window.setInterval(runAutoBackgroundSync, 180000);
   }
 
-  // Also auto-sync whenever user returns to this browser tab
+  // Smart tab-return & online-recovery sync (with 45s cooldown to avoid spam)
   document.addEventListener('visibilitychange', function () {
     if (!document.hidden && hasGoogleToken() && state.userId) {
-      runAutoBackgroundSync();
+      runAutoBackgroundSync('visibility');
     }
+  });
+  window.addEventListener('online', function () {
+    syncFailStreak = 0;
+    if (state.userId) {
+      setSyncStatus('online', 'Live Sync');
+      if (hasGoogleToken()) runAutoBackgroundSync('online');
+    }
+  });
+  window.addEventListener('offline', function () {
+    setSyncStatus('offline', 'Offline');
   });
 
   function updateChrome() {

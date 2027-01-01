@@ -534,12 +534,17 @@
       var events = data.items || [];
       var synced = 0;
 
-      var existingRes = await sb().from('meetings').select('google_event_id, participants, location').eq('user_id', userId).not('google_event_id', 'is', null);
+      var existingRes = await sb()
+        .from('meetings')
+        .select('google_event_id, title, meeting_date, start_time, end_time, location, participants, agenda, status')
+        .eq('user_id', userId)
+        .not('google_event_id', 'is', null);
       var existingMap = {};
       ((existingRes && existingRes.data) || []).forEach(function (er) {
         if (er.google_event_id) existingMap[er.google_event_id] = er;
       });
 
+      var rowsToUpsert = [];
       for (var i = 0; i < events.length; i++) {
         var ev = events[i];
         if (!ev.id || ev.status === 'cancelled') continue;
@@ -578,9 +583,26 @@
           status: endDateObj.getTime() < Date.now() ? 'completed' : 'upcoming',
         };
 
-        var up = await sb().from('meetings').upsert(row, { onConflict: 'user_id,google_event_id' });
+        // Diff check: only write rows that are new or actually changed
+        if (prev) {
+          var unchanged =
+            prev.title === row.title &&
+            prev.meeting_date === row.meeting_date &&
+            trimTime(prev.start_time) === row.start_time &&
+            trimTime(prev.end_time) === row.end_time &&
+            (prev.location || '') === row.location &&
+            (prev.participants || '') === row.participants &&
+            (prev.agenda || '') === row.agenda &&
+            prev.status === row.status;
+          if (unchanged) continue;
+        }
+        rowsToUpsert.push(row);
+      }
+
+      if (rowsToUpsert.length) {
+        var up = await sb().from('meetings').upsert(rowsToUpsert, { onConflict: 'user_id,google_event_id' });
         if (up.error) throw new Error('Calendar DB sync error: ' + up.error.message);
-        synced += 1;
+        synced = rowsToUpsert.length;
       }
 
       await sb().from('profiles').update({
@@ -590,7 +612,7 @@
 
       var fresh = await sb().from('meetings').select('*').eq('user_id', userId).order('meeting_date', { ascending: true }).order('start_time', { ascending: true });
       if (fresh.error) throw fresh.error;
-      return { count: synced, meetings: (fresh.data || []).map(mapMeeting) };
+      return { count: synced, changed: synced > 0, meetings: (fresh.data || []).map(mapMeeting) };
     },
 
     // Push newly created meeting to real Google Calendar (auto-creates Google Meet link + invites attendees)
@@ -757,41 +779,88 @@
       var listData = await listRes.json();
       var ids = (listData.messages || []).map(function (x) { return x.id; });
       var synced = 0;
+      var changed = 0;
 
-      for (var i = 0; i < ids.length; i++) {
-        var msgRes = await fetch(
-          'https://gmail.googleapis.com/gmail/v1/users/me/messages/' + ids[i] + '?format=full',
-          { headers: { Authorization: 'Bearer ' + token } }
-        );
-        if (!msgRes.ok) continue;
-        var msg = await msgRes.json();
-        var headers = (msg.payload && msg.payload.headers) || [];
-        var fromParsed = parseFromHeader(getHeader(headers, 'From'));
-        var subject = getHeader(headers, 'Subject') || '(No Subject)';
-        var dateHdr = getHeader(headers, 'Date');
-        var labels = msg.labelIds || [];
-        var dispTime = dateHdr ? new Date(dateHdr).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
-        var fullBody = extractGmailBody(msg.payload) || msg.snippet || '(No text content)';
+      // Incremental sync: inspect existing DB rows once so known messages only check tiny label metadata
+      var existingRes = await sb()
+        .from('emails')
+        .select('id, external_id, unread, starred, important, body')
+        .eq('user_id', userId)
+        .not('external_id', 'is', null);
+      var existingMap = {};
+      ((existingRes && existingRes.data) || []).forEach(function (er) {
+        if (er.external_id) existingMap[er.external_id] = er;
+      });
 
-        var row = {
-          user_id: userId,
-          external_id: msg.id,
-          source: 'gmail',
-          sender_name: fromParsed.name,
-          sender_email: fromParsed.email,
-          subject: subject,
-          preview: msg.snippet || fullBody.slice(0, 140),
-          body: fullBody,
-          display_time: dispTime,
-          folder: 'inbox',
-          unread: labels.indexOf('UNREAD') !== -1,
-          starred: labels.indexOf('STARRED') !== -1,
-          important: labels.indexOf('IMPORTANT') !== -1,
-        };
+      var newRowsToUpsert = [];
+      var labelUpdates = [];
 
-        var up = await sb().from('emails').upsert(row, { onConflict: 'user_id,external_id' });
+      // Fetch Gmail messages in parallel batches of 5 (5x faster, far lower latency)
+      for (var i = 0; i < ids.length; i += 5) {
+        var batch = ids.slice(i, i + 5);
+        await Promise.all(batch.map(async function (msgId) {
+          var prev = existingMap[msgId] || null;
+          var hasBody = prev && prev.body && prev.body !== '(No text content)';
+          var detailUrl = hasBody
+            ? 'https://gmail.googleapis.com/gmail/v1/users/me/messages/' + msgId + '?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date'
+            : 'https://gmail.googleapis.com/gmail/v1/users/me/messages/' + msgId + '?format=full';
+
+          var msgRes = await fetch(detailUrl, { headers: { Authorization: 'Bearer ' + token } });
+          if (!msgRes.ok) return;
+          var msg = await msgRes.json();
+          var labels = msg.labelIds || [];
+          var isUnread = labels.indexOf('UNREAD') !== -1;
+          var isStarred = labels.indexOf('STARRED') !== -1;
+          var isImportant = labels.indexOf('IMPORTANT') !== -1;
+
+          if (hasBody) {
+            if (prev.unread !== isUnread || prev.starred !== isStarred || prev.important !== isImportant) {
+              labelUpdates.push({ id: prev.id, unread: isUnread, starred: isStarred, important: isImportant });
+            }
+            return;
+          }
+
+          var headers = (msg.payload && msg.payload.headers) || [];
+          var fromParsed = parseFromHeader(getHeader(headers, 'From'));
+          var subject = getHeader(headers, 'Subject') || '(No Subject)';
+          var dateHdr = getHeader(headers, 'Date');
+          var dispTime = dateHdr ? new Date(dateHdr).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+          var fullBody = extractGmailBody(msg.payload) || msg.snippet || '(No text content)';
+
+          newRowsToUpsert.push({
+            user_id: userId,
+            external_id: msg.id,
+            source: 'gmail',
+            sender_name: fromParsed.name,
+            sender_email: fromParsed.email,
+            subject: subject,
+            preview: msg.snippet || fullBody.slice(0, 140),
+            body: fullBody,
+            display_time: dispTime,
+            folder: 'inbox',
+            unread: isUnread,
+            starred: isStarred,
+            important: isImportant,
+          });
+        }));
+      }
+
+      if (newRowsToUpsert.length) {
+        var up = await sb().from('emails').upsert(newRowsToUpsert, { onConflict: 'user_id,external_id' });
         if (up.error) throw new Error('Gmail DB sync error: ' + up.error.message);
-        synced += 1;
+        synced += newRowsToUpsert.length;
+        changed += newRowsToUpsert.length;
+      }
+
+      if (labelUpdates.length) {
+        await Promise.all(labelUpdates.map(function (lu) {
+          return sb().from('emails').update({
+            unread: lu.unread,
+            starred: lu.starred,
+            important: lu.important,
+          }).eq('id', lu.id).eq('user_id', userId);
+        }));
+        changed += labelUpdates.length;
       }
 
       await sb().from('profiles').update({
@@ -801,7 +870,7 @@
 
       var fresh = await sb().from('emails').select('*').eq('user_id', userId).order('created_at', { ascending: false });
       if (fresh.error) throw fresh.error;
-      return { count: synced, emails: (fresh.data || []).map(mapEmail) };
+      return { count: synced, changed: changed > 0, emails: (fresh.data || []).map(mapEmail) };
     },
 
     // Send real email through Gmail API when connected — auto-refreshes expired tokens & retries once on 401
