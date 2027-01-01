@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630">
+  <rect width="1200" height="630" fill="#F8FAF9"/>
+  <rect x="60" y="60" width="1080" height="510" rx="32" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="2"/>
+  <rect x="120" y="140" width="76" height="76" rx="18" fill="#0F766E"/>
+  <rect x="136" y="162" width="44" height="38" rx="7" fill="none" stroke="#FFFFFF" stroke-width="4"/>
+  <line x1="148" y1="154" x2="148" y2="165" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round"/>
+  <line x1="168" y1="154" x2="168" y2="165" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round"/>
+  <path d="M149 183l6 6 12-12" fill="none" stroke="#10B981" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="218" y="191" font-family="Inter, Arial, sans-serif" font-size="38" font-weight="700" fill="#1F2937">MeetFlow AI</text>
+  <text x="120" y="305" font-family="Inter, Arial, sans-serif" font-size="68" font-weight="700" fill="#1F2937">Your Workday, Organized.</text>
+  <text x="120" y="375" font-family="Inter, Arial, sans-serif" font-size="30" fill="#64748B">AI-powered Calendar, Meetings, Gmail &amp; Tasks in one workspace.</text>
+  <rect x="120" y="430" width="260" height="56" rx="14" fill="#0F766E"/>
+  <text x="250" y="467" font-family="Inter, Arial, sans-serif" font-size="22" font-weight="600" fill="#FFFFFF" text-anchor="middle">Get Started Free</text>
+  <text x="415" y="466" font-family="Inter, Arial, sans-serif" font-size="22" fill="#0F766E" font-weight="500">meetflow-amber.vercel.app</text>
+</svg>

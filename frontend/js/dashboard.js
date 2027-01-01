@@ -768,7 +768,7 @@
       var t = targets[i];
       var body = buildMeetingInviteBody(meeting, t.isSelf);
       try {
-        var res = await Store.sendViaGmail(t.email, t.subject, body);
+        var res = await Store.sendViaGmail(t.email, t.subject, body, ownerEmail);
         var sentLive = Boolean(res && res.sent);
         var savedEml = await Store.upsertEmail(state.userId, {
           from: 'To: ' + t.email,
@@ -1073,10 +1073,12 @@
         '<div class="field-group"><label class="field-label" for="mf-title">Meeting Title</label><input id="mf-title" class="input-control" type="text" required value="' + esc(m.title) + '"></div>' +
         '<div class="form-grid-2"><div class="field-group"><label class="field-label" for="mf-date">Date</label><input id="mf-date" class="input-control" type="date" required value="' + esc(m.date) + '"></div><div class="field-group"><label class="field-label" for="mf-color">Color</label><select id="mf-color" class="input-control"><option value="teal"' + (m.color === 'teal' ? ' selected' : '') + '>Deep Teal</option><option value="emerald"' + (m.color === 'emerald' ? ' selected' : '') + '>Emerald</option><option value="slate"' + (m.color === 'slate' ? ' selected' : '') + '>Slate</option></select></div></div>' +
         '<div class="form-grid-2"><div class="field-group"><label class="field-label" for="mf-start">Start</label><input id="mf-start" class="input-control" type="time" required value="' + esc(m.start) + '"></div><div class="field-group"><label class="field-label" for="mf-end">End</label><input id="mf-end" class="input-control" type="time" required value="' + esc(m.end) + '"></div></div>' +
-        '<div class="form-grid-2"><div class="field-group"><label class="field-label" for="mf-location">Location / Link</label><input id="mf-location" class="input-control" type="text" value="' + esc(m.location) + '"></div><div class="field-group"><label class="field-label" for="mf-participants">Participants</label><input id="mf-participants" class="input-control" type="text" value="' + esc(m.participants) + '"></div></div>' +
+        '<div class="form-grid-2"><div class="field-group"><label class="field-label" for="mf-location">Location / Meet Link</label><input id="mf-location" class="input-control" type="text" value="' + esc(m.location) + '" placeholder="Auto Meet link when synced"></div><div class="field-group"><label class="field-label" for="mf-participants">Attendee Email(s)</label><input id="mf-participants" class="input-control" type="text" value="' + esc(m.participants) + '" placeholder="name@gmail.com, client@company.com"></div></div>' +
         '<div class="field-group"><label class="field-label" for="mf-agenda">Agenda / Notes</label><textarea id="mf-agenda" class="input-control">' + esc(m.agenda) + '</textarea></div>' +
         (!m.id && hasGoogleToken() ? '<label class="checkbox-label"><input type="checkbox" id="mf-push-google" checked><span>Save to Google Calendar &amp; generate Google Meet link</span></label>' : '') +
-        (hasGoogleToken() ? '<label class="checkbox-label"><input type="checkbox" id="mf-email-confirm" checked><span>Send Gmail confirmation to me &amp; invites to attendee emails</span></label>' : '') +
+        (hasGoogleToken()
+          ? '<label class="checkbox-label"><input type="checkbox" id="mf-email-confirm" checked><span>Send Gmail confirmation to me &amp; invites to attendee emails</span></label>'
+          : '<div class="auth-banner" style="font-size:12.5px;"><strong>Note:</strong> Google sync token is not active in this browser session. To auto-send Gmail confirmations &amp; Meet links, click <strong>Refresh Sync</strong> in Settings or Calendar first.</div>') +
       '</div><div class="modal-footer modal-footer-gap">' +
         (m.id ? '<button type="button" class="btn btn-danger btn-sm" id="mf-delete" style="margin-right:auto;">Delete</button>' : '') +
         (m.id ? '<button type="button" class="btn btn-outline btn-sm" id="mf-send-invite">Send Link</button>' : '') +
@@ -1148,10 +1150,25 @@
 
             if (!m.id && emailCb && emailCb.checked) {
               var notice = await sendMeetingGmailNotice(saved, attendeeList, true);
-              if (notice.sentTo.length) showToast('Gmail sent to: ' + notice.sentTo.join(', '), 'success');
+              if (notice.sentTo.length) {
+                showToast('Gmail sent to: ' + notice.sentTo.join(', '), 'success');
+                recordMeetingHistory(saved, 'invite_sent', 'Gmail sent to: ' + notice.sentTo.join(', '));
+              }
+              if (notice.failed.length) {
+                showToast('Email failed: ' + notice.failed[0], 'error');
+              }
+              if (!attendeeList.length && draft.participants && draft.participants !== 'TBD') {
+                showToast('Note: add valid email addresses (with @) in Attendee Email(s) to invite others.', 'error');
+              }
+            } else if (!m.id && !hasGoogleToken()) {
+              showToast('Meeting saved in MeetFlow only — click Refresh Sync to enable Gmail emails & Meet link.', 'error');
             }
             updateChrome(); closeModal(); renderView();
-            showToast(saved.source === 'google_calendar' && !m.id ? 'Saved to Calendar with Meet link!' : 'Meeting saved!', 'success');
+            if (saved.source === 'google_calendar' && !m.id) {
+              showToast('Saved to Google Calendar with Meet link!', 'success');
+            } else if (m.id || hasGoogleToken()) {
+              showToast('Meeting saved!', 'success');
+            }
           } catch (err) { handleDbError(err); btn.disabled = false; }
         });
       }

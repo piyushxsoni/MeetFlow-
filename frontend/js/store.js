@@ -603,7 +603,7 @@
     },
 
     // Send real email through Gmail API when connected — throws exact error on failure
-    sendViaGmail: async function (to, subject, body) {
+    sendViaGmail: async function (to, subject, body, fromEmail) {
       var token = Store.getGoogleToken();
       if (!token) {
         return { sent: false, reason: 'no_token' };
@@ -611,14 +611,19 @@
       var safeSubject = /^[\x00-\x7F]*$/.test(subject)
         ? subject
         : '=?UTF-8?B?' + btoa(unescape(encodeURIComponent(subject))) + '?=';
-      var rawMime = [
+      var headers = [];
+      if (fromEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(fromEmail)) {
+        headers.push('From: ' + fromEmail);
+      }
+      headers.push(
         'To: ' + to,
         'Subject: ' + safeSubject,
         'MIME-Version: 1.0',
         'Content-Type: text/plain; charset="UTF-8"',
         '',
-        body,
-      ].join('\r\n');
+        body
+      );
+      var rawMime = headers.join('\r\n');
 
       var res = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
         method: 'POST',
