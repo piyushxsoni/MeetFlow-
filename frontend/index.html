@@ -1,0 +1,830 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0F766E">
+  <title>MeetFlow AI — Your Workday, Organized.</title>
+  <meta name="description" content="Manage your meetings, calendars, emails and tasks in one intelligent workspace with MeetFlow AI.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <a href="#main-content" class="skip-link">Skip to main content</a>
+
+  <!-- Sticky Navigation Bar -->
+  <header class="navbar" id="navbar">
+    <div class="container navbar-inner">
+      <a href="#home" class="brand" aria-label="MeetFlow AI Home" data-scroll-link>
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="4" width="18" height="18" rx="3"></rect>
+            <line x1="16" y1="2" x2="16" y2="6"></line>
+            <line x1="8" y1="2" x2="8" y2="6"></line>
+            <line x1="3" y1="10" x2="21" y2="10"></line>
+            <path d="m9 16 2 2 4-4"></path>
+          </svg>
+        </span>
+        <span class="brand-name">MeetFlow AI</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary Navigation">
+        <a href="#home" class="nav-link active" data-scroll-link>Home</a>
+        <a href="#features" class="nav-link" data-scroll-link>Features</a>
+        <a href="#about" class="nav-link" data-scroll-link>About</a>
+        <a href="#contact" class="nav-link" data-scroll-link>Contact</a>
+      </nav>
+
+      <div class="nav-actions">
+        <a href="signin.html" class="btn btn-outline btn-sm" data-route="signin">Sign In</a>
+        <a href="signup.html" class="btn btn-primary btn-sm" data-route="signup">Get Started</a>
+      </div>
+
+      <button
+        type="button"
+        class="mobile-menu-btn"
+        id="mobile-menu-btn"
+        aria-label="Toggle navigation menu"
+        aria-expanded="false"
+        aria-controls="mobile-menu"
+      >
+        <svg class="icon-menu" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <line x1="4" y1="7" x2="20" y2="7"></line>
+          <line x1="4" y1="12" x2="20" y2="12"></line>
+          <line x1="4" y1="17" x2="20" y2="17"></line>
+        </svg>
+        <svg class="icon-close" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" hidden>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+        </svg>
+      </button>
+    </div>
+
+    <!-- Mobile Navigation Drawer -->
+    <div class="mobile-menu" id="mobile-menu" hidden>
+      <div class="container mobile-menu-inner">
+        <a href="#home" class="mobile-nav-link" data-scroll-link>Home</a>
+        <a href="#features" class="mobile-nav-link" data-scroll-link>Features</a>
+        <a href="#about" class="mobile-nav-link" data-scroll-link>About</a>
+        <a href="#contact" class="mobile-nav-link" data-scroll-link>Contact</a>
+        <div class="mobile-menu-actions">
+          <a href="signin.html" class="btn btn-outline btn-block" data-route="signin">Sign In</a>
+          <a href="signup.html" class="btn btn-primary btn-block" data-route="signup">Get Started</a>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <!-- Hero Section -->
+    <section class="hero" id="home">
+      <div class="container hero-grid">
+        <!-- Left Content -->
+        <div class="hero-content">
+          <span class="eyebrow-pill">
+            <span class="status-dot" aria-hidden="true"></span>
+            AI-Powered Productivity
+          </span>
+
+          <h1 class="hero-title">Your Workday, Organized.</h1>
+
+          <p class="hero-description">
+            Manage your meetings, calendars, emails and tasks in one intelligent workspace. Spend less time scheduling and more time getting things done.
+          </p>
+
+          <div class="hero-actions">
+            <a href="signup.html" class="btn btn-primary btn-lg" data-route="signup">
+              Get Started Free
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="5" y1="12" x2="19" y2="12"></line>
+                <polyline points="12 5 19 12 12 19"></polyline>
+              </svg>
+            </a>
+            <a href="signin.html" class="btn btn-outline btn-lg" data-route="signin">Sign In</a>
+          </div>
+
+          <p class="hero-trust">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
+              <polyline points="22 4 12 14.01 9 11.01"></polyline>
+            </svg>
+            One workspace for your daily productivity.
+          </p>
+        </div>
+
+        <!-- Right Content: Hero Dashboard Preview -->
+        <div class="hero-visual" aria-label="Preview of the MeetFlow AI dashboard">
+          <!-- Floating Meeting Reminder Notification -->
+          <div class="floating-toast floating-toast-top" aria-label="Sample meeting reminder notification">
+            <span class="toast-icon toast-icon-teal" aria-hidden="true">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+                <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+              </svg>
+            </span>
+            <div class="toast-body">
+              <span class="toast-title">Meeting Reminder</span>
+              <span class="toast-meta">Product Sync starts in 15 min</span>
+            </div>
+          </div>
+
+          <!-- Main Hero Preview Frame -->
+          <div class="hero-preview-card">
+            <div class="preview-topbar">
+              <div class="preview-topbar-left">
+                <span class="brand-mark brand-mark-xs" aria-hidden="true">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="4" width="18" height="18" rx="3"></rect>
+                    <line x1="16" y1="2" x2="16" y2="6"></line>
+                    <line x1="8" y1="2" x2="8" y2="6"></line>
+                    <line x1="3" y1="10" x2="21" y2="10"></line>
+                  </svg>
+                </span>
+                <span class="preview-topbar-title">Today's Workspace</span>
+              </div>
+              <span class="preview-badge">Sample Preview</span>
+            </div>
+
+            <div class="hero-preview-body">
+              <div class="hero-preview-col">
+                <!-- Today's Schedule -->
+                <div class="mini-panel">
+                  <div class="mini-panel-header">
+                    <span class="mini-panel-title">Today's Schedule</span>
+                    <span class="mini-panel-meta">Thu, Oct 24</span>
+                  </div>
+                  <div class="schedule-list">
+                    <div class="schedule-item schedule-item-active">
+                      <span class="schedule-time">09:30</span>
+                      <div class="schedule-bar bar-teal"></div>
+                      <div class="schedule-info">
+                        <span class="schedule-name">Daily Standup</span>
+                        <span class="schedule-sub">9:30 – 9:45 AM · Video</span>
+                      </div>
+                    </div>
+                    <div class="schedule-item">
+                      <span class="schedule-time">11:00</span>
+                      <div class="schedule-bar bar-emerald"></div>
+                      <div class="schedule-info">
+                        <span class="schedule-name">Product Sync</span>
+                        <span class="schedule-sub">11:00 – 11:45 AM · Room 3B</span>
+                      </div>
+                    </div>
+                    <div class="schedule-item">
+                      <span class="schedule-time">14:30</span>
+                      <div class="schedule-bar bar-slate"></div>
+                      <div class="schedule-info">
+                        <span class="schedule-name">Design Review</span>
+                        <span class="schedule-sub">2:30 – 3:15 PM · Video</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Upcoming Meetings -->
+                <div class="mini-panel">
+                  <div class="mini-panel-header">
+                    <span class="mini-panel-title">Upcoming Meetings</span>
+                    <span class="count-pill">2 Next</span>
+                  </div>
+                  <div class="upcoming-compact">
+                    <div class="upcoming-row">
+                      <div class="upcoming-dot-wrap">
+                        <span class="dot dot-teal" aria-hidden="true"></span>
+                        <span class="upcoming-name">Q4 Planning Call</span>
+                      </div>
+                      <span class="upcoming-time">Tomorrow, 10:00 AM</span>
+                    </div>
+                    <div class="upcoming-row">
+                      <div class="upcoming-dot-wrap">
+                        <span class="dot dot-emerald" aria-hidden="true"></span>
+                        <span class="upcoming-name">Team Check-In</span>
+                      </div>
+                      <span class="upcoming-time">Fri, 3:00 PM</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="hero-preview-col">
+                <!-- Task List -->
+                <div class="mini-panel">
+                  <div class="mini-panel-header">
+                    <span class="mini-panel-title">Task List</span>
+                    <span class="mini-panel-meta">2 of 3 open</span>
+                  </div>
+                  <ul class="mini-task-list">
+                    <li class="mini-task">
+                      <span class="task-check task-check-done" aria-hidden="true">
+                        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                          <polyline points="20 6 9 17 4 12"></polyline>
+                        </svg>
+                      </span>
+                      <span class="task-text task-text-done">Send sprint agenda</span>
+                    </li>
+                    <li class="mini-task">
+                      <span class="task-check" aria-hidden="true"></span>
+                      <span class="task-text">Review design notes</span>
+                      <span class="due-chip">Today</span>
+                    </li>
+                    <li class="mini-task">
+                      <span class="task-check" aria-hidden="true"></span>
+                      <span class="task-text">Confirm client slot</span>
+                      <span class="due-chip due-chip-muted">Fri</span>
+                    </li>
+                  </ul>
+                </div>
+
+                <!-- AI Assistant Preview -->
+                <div class="mini-panel mini-panel-ai">
+                  <div class="mini-panel-header">
+                    <span class="ai-label">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M12 3l1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3L12 3z"></path>
+                      </svg>
+                      AI Assistant
+                    </span>
+                    <span class="mini-panel-meta">Preview</span>
+                  </div>
+                  <div class="ai-bubble-user">“Find 30 min free this afternoon.”</div>
+                  <div class="ai-bubble-reply">
+                    You are open from <strong>1:00 PM to 2:30 PM</strong>. Draft an invite for 1:30 PM?
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Floating Gmail Notification -->
+          <div class="floating-toast floating-toast-bottom" aria-label="Sample Gmail notification">
+            <span class="toast-icon toast-icon-emerald" aria-hidden="true">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="2" y="4" width="20" height="16" rx="2"></rect>
+                <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"></path>
+              </svg>
+            </span>
+            <div class="toast-body">
+              <span class="toast-title">Gmail</span>
+              <span class="toast-meta">Follow-up: Updated project timeline</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Features Section -->
+    <section class="section section-surface" id="features">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-eyebrow">Features</span>
+          <h2 class="section-title">Everything You Need in One Place</h2>
+          <p class="section-description">A smarter way to manage your daily work.</p>
+        </div>
+
+        <div class="features-grid">
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 3l1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3L12 3z"></path>
+              </svg>
+            </div>
+            <h3 class="feature-title">AI Assistant</h3>
+            <p class="feature-text">Manage meetings and tasks using natural language.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="4" width="18" height="18" rx="2"></rect>
+                <line x1="16" y1="2" x2="16" y2="6"></line>
+                <line x1="8" y1="2" x2="8" y2="6"></line>
+                <line x1="3" y1="10" x2="21" y2="10"></line>
+                <line x1="8" y1="14" x2="8" y2="14.01"></line>
+                <line x1="12" y1="14" x2="12" y2="14.01"></line>
+                <line x1="16" y1="14" x2="16" y2="14.01"></line>
+                <line x1="8" y1="18" x2="8" y2="18.01"></line>
+                <line x1="12" y1="18" x2="12" y2="18.01"></line>
+              </svg>
+            </div>
+            <h3 class="feature-title">Smart Calendar</h3>
+            <p class="feature-text">View and organize your daily and weekly schedule.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="23 7 16 12 23 17 23 7"></polygon>
+                <rect x="1" y="5" width="15" height="14" rx="2"></rect>
+              </svg>
+            </div>
+            <h3 class="feature-title">Meeting Management</h3>
+            <p class="feature-text">Create, edit, reschedule and manage meetings.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="2" y="4" width="20" height="16" rx="2"></rect>
+                <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"></path>
+              </svg>
+            </div>
+            <h3 class="feature-title">Email Integration</h3>
+            <p class="feature-text">Connect Gmail and manage important emails.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M9 11l3 3L22 4"></path>
+                <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path>
+              </svg>
+            </div>
+            <h3 class="feature-title">To-Do List</h3>
+            <p class="feature-text">Create tasks, track progress and manage deadlines.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+                <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+              </svg>
+            </div>
+            <h3 class="feature-title">Smart Reminders</h3>
+            <p class="feature-text">Get timely notifications for meetings and tasks.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- How It Works Section (also serves as About anchor) -->
+    <section class="section" id="about">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-eyebrow">How It Works</span>
+          <h2 class="section-title">Get Started in Three Simple Steps</h2>
+          <p class="section-description">Designed to bring your calendar, inbox and daily tasks into one calm workflow.</p>
+        </div>
+
+        <div class="steps-grid">
+          <div class="step-card">
+            <div class="step-number-row">
+              <span class="step-number">01</span>
+              <span class="step-connector" aria-hidden="true"></span>
+            </div>
+            <div class="step-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
+                <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
+              </svg>
+            </div>
+            <h3 class="step-title">Connect Your Accounts</h3>
+            <p class="step-text">Connect Google Calendar and Gmail.</p>
+          </div>
+
+          <div class="step-card">
+            <div class="step-number-row">
+              <span class="step-number">02</span>
+              <span class="step-connector" aria-hidden="true"></span>
+            </div>
+            <div class="step-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="3" width="7" height="7" rx="1"></rect>
+                <rect x="14" y="3" width="7" height="7" rx="1"></rect>
+                <rect x="3" y="14" width="7" height="7" rx="1"></rect>
+                <rect x="14" y="14" width="7" height="7" rx="1"></rect>
+              </svg>
+            </div>
+            <h3 class="step-title">Organize Your Schedule</h3>
+            <p class="step-text">Manage meetings, tasks and reminders in one place.</p>
+          </div>
+
+          <div class="step-card">
+            <div class="step-number-row">
+              <span class="step-number">03</span>
+            </div>
+            <div class="step-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 3l1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3L12 3z"></path>
+              </svg>
+            </div>
+            <h3 class="step-title">Let AI Assist</h3>
+            <p class="step-text">Use the AI assistant to simplify your daily workflow.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Product Preview Section -->
+    <section class="section section-surface" id="workspace">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-eyebrow">Product Preview</span>
+          <h2 class="section-title">Your Productivity Workspace</h2>
+          <p class="section-description">Explore how your calendar schedule, meetings, pending tasks and AI assistant come together in one interface.</p>
+        </div>
+
+        <div class="workspace-frame" aria-label="Interactive preview of MeetFlow AI productivity workspace">
+          <!-- Window Header -->
+          <div class="workspace-chrome">
+            <div class="chrome-dots" aria-hidden="true">
+              <span></span>
+              <span></span>
+              <span></span>
+            </div>
+            <div class="chrome-title">MeetFlow AI — Productivity Workspace</div>
+            <div class="chrome-badge">UI Preview · Sample Data</div>
+          </div>
+
+          <div class="workspace-shell">
+            <!-- Slim App Sidebar -->
+            <aside class="workspace-sidebar" aria-label="Workspace preview navigation">
+              <div class="ws-brand">
+                <span class="brand-mark brand-mark-sm" aria-hidden="true">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="4" width="18" height="18" rx="3"></rect>
+                    <line x1="16" y1="2" x2="16" y2="6"></line>
+                    <line x1="8" y1="2" x2="8" y2="6"></line>
+                    <line x1="3" y1="10" x2="21" y2="10"></line>
+                  </svg>
+                </span>
+                <span>MeetFlow</span>
+              </div>
+
+              <div class="ws-nav" role="tablist" aria-label="Workspace views">
+                <button type="button" class="ws-nav-item active" role="tab" aria-selected="true" data-ws-tab="all">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="3" y="3" width="7" height="7" rx="1"></rect>
+                    <rect x="14" y="3" width="7" height="7" rx="1"></rect>
+                    <rect x="3" y="14" width="7" height="7" rx="1"></rect>
+                    <rect x="14" y="14" width="7" height="7" rx="1"></rect>
+                  </svg>
+                  Overview
+                </button>
+                <button type="button" class="ws-nav-item" role="tab" aria-selected="false" data-ws-tab="calendar">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="3" y="4" width="18" height="18" rx="2"></rect>
+                    <line x1="16" y1="2" x2="16" y2="6"></line>
+                    <line x1="8" y1="2" x2="8" y2="6"></line>
+                    <line x1="3" y1="10" x2="21" y2="10"></line>
+                  </svg>
+                  Calendar
+                </button>
+                <button type="button" class="ws-nav-item" role="tab" aria-selected="false" data-ws-tab="meetings">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polygon points="23 7 16 12 23 17 23 7"></polygon>
+                    <rect x="1" y="5" width="15" height="14" rx="2"></rect>
+                  </svg>
+                  Meetings
+                </button>
+                <button type="button" class="ws-nav-item" role="tab" aria-selected="false" data-ws-tab="tasks">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M9 11l3 3L22 4"></path>
+                    <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path>
+                  </svg>
+                  Tasks
+                </button>
+              </div>
+
+              <div class="ws-integrations">
+                <span class="ws-integrations-label">Accounts</span>
+                <div class="ws-integration-row">
+                  <span class="integration-dot"></span>
+                  <span>Google Calendar</span>
+                  <span class="integration-status">Setup later</span>
+                </div>
+                <div class="ws-integration-row">
+                  <span class="integration-dot"></span>
+                  <span>Gmail</span>
+                  <span class="integration-status">Setup later</span>
+                </div>
+              </div>
+            </aside>
+
+            <!-- Main Workspace Content -->
+            <div class="workspace-main">
+              <div class="workspace-grid">
+                <!-- Center Column: Calendar, Meetings, Tasks -->
+                <div class="workspace-primary-col">
+                  <!-- Calendar Schedule Panel -->
+                  <div class="ws-card" data-ws-section="calendar">
+                    <div class="ws-card-header">
+                      <div>
+                        <h3 class="ws-card-title">Calendar Schedule</h3>
+                        <p class="ws-card-sub" id="ws-selected-date">Thursday, October 24</p>
+                      </div>
+                      <div class="day-strip" role="group" aria-label="Select day">
+                        <button type="button" class="day-pill" data-day="Mon" data-date-label="Monday, October 21">
+                          <span>Mon</span><strong>21</strong>
+                        </button>
+                        <button type="button" class="day-pill" data-day="Tue" data-date-label="Tuesday, October 22">
+                          <span>Tue</span><strong>22</strong>
+                        </button>
+                        <button type="button" class="day-pill" data-day="Wed" data-date-label="Wednesday, October 23">
+                          <span>Wed</span><strong>23</strong>
+                        </button>
+                        <button type="button" class="day-pill active" data-day="Thu" data-date-label="Thursday, October 24">
+                          <span>Thu</span><strong>24</strong>
+                        </button>
+                        <button type="button" class="day-pill" data-day="Fri" data-date-label="Friday, October 25">
+                          <span>Fri</span><strong>25</strong>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div class="ws-agenda" id="ws-agenda">
+                      <div class="agenda-slot">
+                        <span class="agenda-time">09:30 AM</span>
+                        <div class="agenda-event agenda-event-teal">
+                          <div class="agenda-event-top">
+                            <strong>Team Standup</strong>
+                            <span class="agenda-duration">15 min</span>
+                          </div>
+                          <span>Daily sync and priorities · Video call</span>
+                        </div>
+                      </div>
+                      <div class="agenda-slot">
+                        <span class="agenda-time">11:00 AM</span>
+                        <div class="agenda-event agenda-event-emerald">
+                          <div class="agenda-event-top">
+                            <strong>Product Roadmap Review</strong>
+                            <span class="agenda-duration">45 min</span>
+                          </div>
+                          <span>Align on milestone dates · Meeting Room B</span>
+                        </div>
+                      </div>
+                      <div class="agenda-slot">
+                        <span class="agenda-time">02:30 PM</span>
+                        <div class="agenda-event agenda-event-neutral">
+                          <div class="agenda-event-top">
+                            <strong>Focus Block — Proposal Draft</strong>
+                            <span class="agenda-duration">60 min</span>
+                          </div>
+                          <span>Calendar hold · Reminders paused</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="ws-split-row">
+                    <!-- Upcoming Meetings Panel -->
+                    <div class="ws-card" data-ws-section="meetings">
+                      <div class="ws-card-header ws-card-header-compact">
+                        <h3 class="ws-card-title">Upcoming Meetings</h3>
+                        <span class="count-pill">3 Scheduled</span>
+                      </div>
+
+                      <div class="meeting-list">
+                        <div class="meeting-row">
+                          <div class="meeting-info">
+                            <span class="meeting-title">Client Kickoff Call</span>
+                            <span class="meeting-meta">Today, 4:00 PM · 30 min</span>
+                          </div>
+                          <div class="meeting-right">
+                            <div class="avatar-stack" aria-hidden="true">
+                              <span class="avatar avatar-teal">AL</span>
+                              <span class="avatar avatar-emerald">MK</span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div class="meeting-row">
+                          <div class="meeting-info">
+                            <span class="meeting-title">Weekly Design Critique</span>
+                            <span class="meeting-meta">Fri, 10:30 AM · 45 min</span>
+                          </div>
+                          <div class="meeting-right">
+                            <div class="avatar-stack" aria-hidden="true">
+                              <span class="avatar avatar-slate">SR</span>
+                              <span class="avatar avatar-teal">JD</span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div class="meeting-row">
+                          <div class="meeting-info">
+                            <span class="meeting-title">Sprint Planning</span>
+                            <span class="meeting-meta">Mon, 9:00 AM · 60 min</span>
+                          </div>
+                          <div class="meeting-right">
+                            <span class="status-tag">Upcoming</span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <!-- Pending Tasks Panel -->
+                    <div class="ws-card" data-ws-section="tasks">
+                      <div class="ws-card-header ws-card-header-compact">
+                        <h3 class="ws-card-title">Pending Tasks</h3>
+                        <span class="count-pill count-pill-muted" id="ws-task-count">4 pending</span>
+                      </div>
+
+                      <ul class="ws-task-list" id="ws-task-list">
+                        <li class="ws-task-item">
+                          <label class="ws-task-label">
+                            <input type="checkbox" class="ws-checkbox">
+                            <span class="ws-checkbox-ui" aria-hidden="true"></span>
+                            <span class="ws-task-text">Prepare agenda for Client Kickoff</span>
+                          </label>
+                          <span class="due-chip">Today</span>
+                        </li>
+                        <li class="ws-task-item">
+                          <label class="ws-task-label">
+                            <input type="checkbox" class="ws-checkbox">
+                            <span class="ws-checkbox-ui" aria-hidden="true"></span>
+                            <span class="ws-task-text">Follow up on timeline email</span>
+                          </label>
+                          <span class="due-chip">Today</span>
+                        </li>
+                        <li class="ws-task-item">
+                          <label class="ws-task-label">
+                            <input type="checkbox" class="ws-checkbox">
+                            <span class="ws-checkbox-ui" aria-hidden="true"></span>
+                            <span class="ws-task-text">Share product review summary</span>
+                          </label>
+                          <span class="due-chip due-chip-muted">Fri</span>
+                        </li>
+                        <li class="ws-task-item">
+                          <label class="ws-task-label">
+                            <input type="checkbox" class="ws-checkbox">
+                            <span class="ws-checkbox-ui" aria-hidden="true"></span>
+                            <span class="ws-task-text">Update next week's focus blocks</span>
+                          </label>
+                          <span class="due-chip due-chip-muted">Mon</span>
+                        </li>
+                      </ul>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Right Column: AI Assistant Panel -->
+                <aside class="ws-card ws-ai-panel" aria-label="AI Assistant panel preview">
+                  <div class="ws-card-header ws-card-header-compact">
+                    <div class="ws-ai-title-wrap">
+                      <span class="ai-badge-icon" aria-hidden="true">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                          <path d="M12 3l1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3L12 3z"></path>
+                        </svg>
+                      </span>
+                      <div>
+                        <h3 class="ws-card-title">AI Assistant</h3>
+                        <p class="ws-card-sub">Interactive preview</p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="ai-chat-area" id="ai-chat-area">
+                    <div class="chat-msg chat-msg-ai">
+                      Here is a sample daily overview: you have <strong>3 scheduled blocks</strong> today and <strong>4 pending tasks</strong>. Try a prompt below to see how MeetFlow AI assists.
+                    </div>
+                    <div class="chat-msg chat-msg-user">
+                      Summarize my open priorities for today.
+                    </div>
+                    <div class="chat-msg chat-msg-ai">
+                      <strong>Top priorities:</strong><br>
+                      1. Prepare agenda before 4:00 PM kickoff<br>
+                      2. Reply to the timeline follow-up email<br>
+                      3. Protect your 2:30 PM focus block
+                    </div>
+                  </div>
+
+                  <div class="ai-prompt-chips" role="group" aria-label="Sample prompts">
+                    <button type="button" class="prompt-chip" data-prompt="Find a free slot tomorrow">Find free slot</button>
+                    <button type="button" class="prompt-chip" data-prompt="Draft a meeting agenda">Draft agenda</button>
+                    <button type="button" class="prompt-chip" data-prompt="List overdue reminders">Check reminders</button>
+                  </div>
+
+                  <form class="ai-input-row" id="ai-preview-form">
+                    <label for="ai-preview-input" class="sr-only">Ask MeetFlow AI (preview only)</label>
+                    <input
+                      type="text"
+                      id="ai-preview-input"
+                      placeholder="Ask AI assistant..."
+                      autocomplete="off"
+                    >
+                    <button type="submit" class="ai-send-btn" aria-label="Send sample message">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <line x1="22" y1="2" x2="11" y2="13"></line>
+                        <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+                      </svg>
+                    </button>
+                  </form>
+                </aside>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Call to Action Section -->
+    <section class="section">
+      <div class="container">
+        <div class="cta-card">
+          <div class="cta-content">
+            <h2 class="cta-title">Ready to Organize Your Workday?</h2>
+            <p class="cta-description">
+              Bring your calendar, meetings, emails and tasks together in one workspace.
+            </p>
+            <div class="cta-actions">
+              <a href="signup.html" class="btn btn-primary btn-lg" data-route="signup">
+                Get Started Free
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <line x1="5" y1="12" x2="19" y2="12"></line>
+                  <polyline points="12 5 19 12 12 19"></polyline>
+                </svg>
+              </a>
+              <a href="signin.html" class="cta-signin-link" data-route="signin">Already have an account? Sign In</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Footer & Contact Anchor -->
+  <footer class="footer" id="contact">
+    <div class="container">
+      <div class="footer-grid">
+        <div class="footer-brand-col">
+          <a href="#home" class="brand" data-scroll-link>
+            <span class="brand-mark" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="4" width="18" height="18" rx="3"></rect>
+                <line x1="16" y1="2" x2="16" y2="6"></line>
+                <line x1="8" y1="2" x2="8" y2="6"></line>
+                <line x1="3" y1="10" x2="21" y2="10"></line>
+                <path d="m9 16 2 2 4-4"></path>
+              </svg>
+            </span>
+            <span class="brand-name">MeetFlow AI</span>
+          </a>
+          <p class="footer-description">
+            An AI-powered Calendar, Meeting and Email Assistant built to help you manage your workday in one calm, organized workspace.
+          </p>
+        </div>
+
+        <div class="footer-col">
+          <h3 class="footer-heading">Product</h3>
+          <ul class="footer-links">
+            <li><a href="#home" data-scroll-link>Home</a></li>
+            <li><a href="#features" data-scroll-link>Features</a></li>
+            <li><a href="#about" data-scroll-link>About</a></li>
+            <li><a href="#workspace" data-scroll-link>Product Preview</a></li>
+          </ul>
+        </div>
+
+        <div class="footer-col">
+          <h3 class="footer-heading">Account &amp; Legal</h3>
+          <ul class="footer-links">
+            <li><a href="signin.html" data-route="signin">Sign In</a></li>
+            <li><a href="signup.html" data-route="signup">Get Started</a></li>
+            <li><button type="button" class="footer-link-btn" data-open-modal="privacy">Privacy Policy</button></li>
+            <li><button type="button" class="footer-link-btn" data-open-modal="terms">Terms of Service</button></li>
+          </ul>
+        </div>
+
+        <div class="footer-col">
+          <h3 class="footer-heading">Contact</h3>
+          <p class="footer-contact-text">Questions or feedback about MeetFlow AI?</p>
+          <a href="mailto:hello@meetflow.ai" class="footer-email">hello@meetflow.ai</a>
+        </div>
+      </div>
+
+      <div class="footer-bottom">
+        <p class="footer-copy">© 2026 MeetFlow AI. All rights reserved.</p>
+        <div class="footer-bottom-links">
+          <button type="button" class="footer-link-btn" data-open-modal="privacy">Privacy Policy</button>
+          <button type="button" class="footer-link-btn" data-open-modal="terms">Terms of Service</button>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Lightweight Placeholder Modal for Legal Links -->
+  <div class="modal-backdrop" id="info-modal" hidden role="dialog" aria-modal="true" aria-labelledby="info-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 class="modal-title" id="info-modal-title">Information</h2>
+        <button type="button" class="modal-close" id="info-modal-close" aria-label="Close dialog">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+      <div class="modal-body" id="info-modal-body"></div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-primary btn-sm" id="info-modal-ok">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.min.js"></script>
+  <script src="js/supabase-config.js"></script>
+  <script src="js/script.js"></script>
+</body>
+</html>
