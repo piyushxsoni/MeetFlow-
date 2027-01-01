@@ -2184,7 +2184,7 @@
 
     appContent.innerHTML =
       '<div class="view-header"><div><h2 class="view-title">Tasks Board</h2><p class="view-subtitle">Drag cards between To Do, In Progress, and Completed — or use quick move buttons.</p></div>' +
-        '<div class="view-actions"><button type="button" class="btn btn-outline btn-sm" id="tsk-add-prog">+ Add In Progress</button><button type="button" class="btn btn-primary btn-sm" id="tsk-new-btn">+ Add Task</button></div></div>' +
+        '<div class="view-actions"><button type="button" class="btn btn-primary btn-sm" id="tsk-new-btn">+ Add Task</button></div></div>' +
       '<div class="panel" style="margin-bottom:18px;"><div class="progress-wrap" style="margin-bottom:0;"><div class="progress-header"><strong>Progress</strong><span>' + inProgCount + ' in progress · ' + doneCount + ' of ' + total + ' completed (' + pct + '%)</span></div><div class="progress-track"><div class="progress-fill" style="width:' + pct + '%;"></div></div></div></div>' +
       '<div class="filter-bar"><div class="pill-group">' + ['all', 'high', 'medium', 'low'].map(function (p) { return '<button type="button" class="filter-pill' + (ui.taskPriorityFilter === p ? ' active' : '') + '" data-tsk-prio="' + p + '">' + (p === 'all' ? 'All Priorities' : p.charAt(0).toUpperCase() + p.slice(1)) + '</button>'; }).join('') + '</div><span class="panel-meta">' + visible.length + ' task(s)</span></div>' +
       '<div class="kanban-board">' + columns.map(function (col) {
@@ -2224,7 +2224,6 @@
     }
 
     appContent.querySelector('#tsk-new-btn').addEventListener('click', function () { openTaskModal(null, 'todo'); });
-    appContent.querySelector('#tsk-add-prog').addEventListener('click', function () { openTaskModal(null, 'in_progress'); });
     appContent.querySelectorAll('[data-tsk-prio]').forEach(function (b) { b.addEventListener('click', function () { ui.taskPriorityFilter = b.getAttribute('data-tsk-prio'); renderTasks(); }); });
     appContent.querySelectorAll('[data-move-task]').forEach(function (b) { b.addEventListener('click', function () { moveTask(b.getAttribute('data-move-task'), b.getAttribute('data-to')); }); });
     appContent.querySelectorAll('[data-tsk-edit]').forEach(function (b) { b.addEventListener('click', function () { var f = state.tasks.find(function (t) { return t.id === b.getAttribute('data-tsk-edit'); }); if (f) openTaskModal(f); }); });
