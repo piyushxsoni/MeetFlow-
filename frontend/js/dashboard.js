@@ -867,9 +867,10 @@
           var body = root.querySelector('#inv-body').value.trim();
           var sentOk = [];
           var lastErr = null;
+          var ownerEmail = (state.profile && state.profile.email) ? state.profile.email.trim() : '';
           for (var i = 0; i < emails.length; i++) {
             try {
-              var res = await Store.sendViaGmail(emails[i], subject, body);
+              var res = await Store.sendViaGmail(emails[i], subject, body, ownerEmail);
               var live = Boolean(res && res.sent);
               var saved = await Store.upsertEmail(state.userId, {
                 from: 'To: ' + emails[i], fromEmail: emails[i], subject: subject, preview: body.slice(0, 90), body: body,
@@ -1121,9 +1122,11 @@
         '<div class="form-grid-2"><div class="field-group"><label class="field-label" for="mf-location">Location / Meet Link</label><input id="mf-location" class="input-control" type="text" value="' + esc(m.location) + '" placeholder="Auto Meet link when synced"></div><div class="field-group"><label class="field-label" for="mf-participants">Participants</label><input id="mf-participants" class="input-control" type="text" value="' + esc(parsedPeople.names) + '" placeholder="e.g. Founder, Rahul, Client"></div></div>' +
         '<div class="field-group"><label class="field-label" for="mf-attendee-emails">Attendee Email(s)</label><input id="mf-attendee-emails" class="input-control" type="text" value="' + esc(parsedPeople.emails) + '" placeholder="founder@company.com, rahul@gmail.com"></div>' +
         '<div class="field-group"><label class="field-label" for="mf-agenda">Agenda / Notes</label><textarea id="mf-agenda" class="input-control">' + esc(m.agenda) + '</textarea></div>' +
-        (!m.id && hasGoogleToken() ? '<label class="checkbox-label"><input type="checkbox" id="mf-push-google" checked><span>Save to Google Calendar &amp; generate Google Meet link</span></label>' : '') +
+        (!m.googleEventId && hasGoogleToken() ? '<label class="checkbox-label"><input type="checkbox" id="mf-push-google" checked><span>Save to Google Calendar &amp; generate Google Meet link</span></label>' : '') +
         (hasGoogleToken()
-          ? '<label class="checkbox-label"><input type="checkbox" id="mf-email-confirm" checked><span>Send Gmail confirmation to me &amp; invites to attendee emails</span></label>'
+          ? (m.id
+            ? '<label class="checkbox-label"><input type="checkbox" id="mf-email-confirm"><span>Send Gmail invite to attendee email(s)</span></label>'
+            : '<label class="checkbox-label"><input type="checkbox" id="mf-email-confirm" checked><span>Send Gmail confirmation to me &amp; invites to attendee emails</span></label>')
           : '<div class="auth-banner" style="display:block;font-size:12.5px;line-height:1.5;"><strong>Note:</strong> Google sync token is not active in this browser session. To auto-send Gmail confirmations &amp; Meet links, click <strong>Refresh Sync</strong> in Settings or Calendar first.</div>') +
       '</div><div class="modal-footer modal-footer-gap">' +
         (m.id ? '<button type="button" class="btn btn-danger btn-sm" id="mf-delete" style="margin-right:auto;">Delete</button>' : '') +
@@ -1171,13 +1174,20 @@
             };
             var pushCb = root.querySelector('#mf-push-google');
             var emailCb = root.querySelector('#mf-email-confirm');
-            if (!m.id && pushCb && pushCb.checked) {
+            var prevEmails = extractEmails(m.participants || '').map(function (x) { return x.toLowerCase(); });
+            var newAttendees = attendeeList.filter(function (x) { return prevEmails.indexOf(x.toLowerCase()) === -1; });
+            if (!draft.googleEventId && pushCb && pushCb.checked) {
               var gRes = await Store.pushMeetingToGoogleCalendar(draft, attendeeList);
               if (gRes && gRes.id) {
                 draft.googleEventId = gRes.id;
                 draft.source = 'google_calendar';
                 if (gRes.meetLink) draft.location = gRes.meetLink;
                 else if (gRes.htmlLink) draft.location = gRes.htmlLink;
+              }
+            } else if (m.id && draft.googleEventId && hasGoogleToken()) {
+              var gPatch = await Store.updateGoogleCalendarEvent(draft.googleEventId, draft, attendeeList);
+              if (gPatch && gPatch.meetLink && (!draft.location || draft.location === 'Video Call')) {
+                draft.location = gPatch.meetLink;
               }
             }
             var saved = await Store.upsertMeeting(state.userId, draft);
@@ -1196,8 +1206,10 @@
               recordMeetingHistory(saved, 'created', saved.source === 'google_calendar' ? 'Created & synced to Google Calendar' : 'Created manually');
             }
 
-            if (!m.id && emailCb && emailCb.checked) {
-              var notice = await sendMeetingGmailNotice(saved, attendeeList, true);
+            var shouldSendEmail = Boolean(emailCb && (emailCb.checked || (m.id && newAttendees.length)));
+            if (shouldSendEmail) {
+              var emailTargets = m.id ? (emailCb.checked ? attendeeList : newAttendees) : attendeeList;
+              var notice = await sendMeetingGmailNotice(saved, emailTargets, !m.id);
               if (notice.sentTo.length) {
                 showToast('Gmail sent to: ' + notice.sentTo.join(', '), 'success');
                 recordMeetingHistory(saved, 'invite_sent', 'Gmail sent to: ' + notice.sentTo.join(', '));
@@ -1210,6 +1222,8 @@
               }
             } else if (!m.id && !hasGoogleToken()) {
               showToast('Meeting saved in MeetFlow only — click Refresh Sync to enable Gmail emails & Meet link.', 'error');
+            } else if (m.id && newAttendees.length && !hasGoogleToken()) {
+              showToast('Meeting updated locally — click Refresh Sync to send Gmail invite to ' + newAttendees.join(', '), 'error');
             }
             updateChrome(); closeModal(); renderView();
             if (saved.source === 'google_calendar' && !m.id) {

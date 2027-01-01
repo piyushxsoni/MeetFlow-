@@ -193,9 +193,12 @@
   }
 
   function parseFromHeader(fromVal) {
-    var m = String(fromVal || '').match(/^(?:"?([^"<]+)"?\s*)?<?([^<>@\s]+@[^<>@\s]+)>?$/);
-    if (m) return { name: (m[1] || m[2].split('@')[0]).trim(), email: m[2].trim() };
-    return { name: String(fromVal || 'Sender'), email: String(fromVal || '') };
+    var s = String(fromVal || '').trim();
+    var angled = s.match(/^(?:"?([^"<]*?)"?\s*)?<([^<>@\s]+@[^<>@\s]+)>$/);
+    if (angled) return { name: (angled[1] || angled[2].split('@')[0]).trim(), email: angled[2].trim() };
+    var bare = s.match(/^([^<>@\s]+@[^<>@\s]+)$/);
+    if (bare) return { name: bare[1].split('@')[0].trim(), email: bare[1].trim() };
+    return { name: s || 'Sender', email: s };
   }
 
   function base64UrlEncode(str) {
@@ -417,6 +420,12 @@
       var events = data.items || [];
       var synced = 0;
 
+      var existingRes = await sb().from('meetings').select('google_event_id, participants, location').eq('user_id', userId).not('google_event_id', 'is', null);
+      var existingMap = {};
+      ((existingRes && existingRes.data) || []).forEach(function (er) {
+        if (er.google_event_id) existingMap[er.google_event_id] = er;
+      });
+
       for (var i = 0; i < events.length; i++) {
         var ev = events[i];
         if (!ev.id || ev.status === 'cancelled') continue;
@@ -427,6 +436,18 @@
         var startDateObj = new Date(startRaw);
         var endDateObj = endRaw ? new Date(endRaw) : new Date(startDateObj.getTime() + 30 * 60000);
         var isAllDay = !ev.start.dateTime;
+        var prev = existingMap[ev.id] || null;
+        var evEntry = ev.conferenceData && Array.isArray(ev.conferenceData.entryPoints)
+          ? ev.conferenceData.entryPoints.find(function (ep) { return ep.entryPointType === 'video' && ep.uri; })
+          : null;
+        var evMeetLink = ev.hangoutLink || (evEntry ? evEntry.uri : '');
+        var prevLoc = (prev && prev.location) || '';
+        var resolvedLoc = evMeetLink || (ev.location && ev.location !== 'Video Call' ? ev.location : '') || (prevLoc && /https?:\/\//i.test(prevLoc) ? prevLoc : '') || ev.location || prevLoc || 'Google Calendar';
+        var evAttendees = Array.isArray(ev.attendees) && ev.attendees.length
+          ? ev.attendees.map(function (a) { return a.displayName && a.email ? (a.displayName + ' · ' + a.email) : (a.displayName || a.email); }).slice(0, 8).join(', ')
+          : '';
+        var prevPart = (prev && prev.participants) || '';
+        var resolvedPart = evAttendees || (prevPart && prevPart !== 'Self' && prevPart !== 'TBD' ? prevPart : 'Self');
 
         var row = {
           user_id: userId,
@@ -436,10 +457,8 @@
           meeting_date: formatDateISO(startDateObj),
           start_time: isAllDay ? '09:00' : pad(startDateObj.getHours()) + ':' + pad(startDateObj.getMinutes()),
           end_time: isAllDay ? '10:00' : pad(endDateObj.getHours()) + ':' + pad(endDateObj.getMinutes()),
-          location: ev.location || ev.hangoutLink || 'Google Calendar',
-          participants: Array.isArray(ev.attendees) && ev.attendees.length
-            ? ev.attendees.map(function (a) { return a.displayName || a.email; }).slice(0, 5).join(', ')
-            : 'Self',
+          location: resolvedLoc,
+          participants: resolvedPart,
           agenda: ev.description || '',
           color: 'emerald',
           status: endDateObj.getTime() < Date.now() ? 'completed' : 'upcoming',
@@ -533,6 +552,48 @@
         meetLink: ev.hangoutLink || (entryPoint ? entryPoint.uri : null),
         htmlLink: ev.htmlLink || null,
       };
+    },
+
+    // Update an existing Google Calendar event (keeps attendees & sends Calendar invite updates)
+    updateGoogleCalendarEvent: async function (googleEventId, meeting, attendeeEmails) {
+      var token = Store.getGoogleToken();
+      if (!token || !googleEventId) return null;
+
+      var startISO = meeting.date + 'T' + meeting.start + ':00';
+      var endISO = meeting.date + 'T' + meeting.end + ':00';
+      var tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+      var validAttendees = (attendeeEmails || []).filter(function (e) {
+        return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(e || '').trim());
+      });
+
+      var patchBody = {
+        summary: meeting.title,
+        location: meeting.location || '',
+        description: meeting.agenda || 'Scheduled via MeetFlow AI.',
+        start: { dateTime: startISO, timeZone: tz },
+        end: { dateTime: endISO, timeZone: tz },
+      };
+      if (validAttendees.length) {
+        patchBody.attendees = validAttendees.map(function (email) {
+          return { email: email.trim() };
+        });
+      }
+
+      var res = await fetch(
+        'https://www.googleapis.com/calendar/v3/calendars/primary/events/' + encodeURIComponent(googleEventId) +
+          '?sendUpdates=' + (validAttendees.length ? 'all' : 'none'),
+        {
+          method: 'PATCH',
+          headers: {
+            Authorization: 'Bearer ' + token,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(patchBody),
+        }
+      );
+      if (!res.ok) return null;
+      var ev = await res.json();
+      return { id: ev.id || googleEventId, meetLink: ev.hangoutLink || null, htmlLink: ev.htmlLink || null };
     },
 
     // Gmail Inbox Sync (Real Gmail REST v1 -> Supabase emails)
