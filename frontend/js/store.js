@@ -596,6 +596,21 @@
       return { id: ev.id || googleEventId, meetLink: ev.hangoutLink || null, htmlLink: ev.htmlLink || null };
     },
 
+    // Delete an event from Google Calendar (notifies attendees when requested)
+    deleteGoogleCalendarEvent: async function (googleEventId, notifyAttendees) {
+      var token = Store.getGoogleToken();
+      if (!token || !googleEventId) return false;
+      var res = await fetch(
+        'https://www.googleapis.com/calendar/v3/calendars/primary/events/' + encodeURIComponent(googleEventId) +
+          '?sendUpdates=' + (notifyAttendees ? 'all' : 'none'),
+        {
+          method: 'DELETE',
+          headers: { Authorization: 'Bearer ' + token },
+        }
+      );
+      return res.ok || res.status === 404 || res.status === 410;
+    },
+
     // Gmail Inbox Sync (Real Gmail REST v1 -> Supabase emails)
     syncGmailInbox: async function (userId) {
       var token = Store.getGoogleToken();

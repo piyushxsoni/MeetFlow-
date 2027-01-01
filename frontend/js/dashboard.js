@@ -318,6 +318,7 @@
   }
 
   var firedAlertKeys = {};
+  var firedEmailKeys = {};
 
   async function pushNotification(opts) {
     if (!state.userId) return;
@@ -514,6 +515,22 @@
                 toast: true,
                 desktop: true,
               });
+              // Optional Gmail reminder email to the user for each 3-stage alert
+              if (state.preferences.emailDigest && hasGoogleToken() && state.profile.email && !firedEmailKeys[dedupeKey]) {
+                firedEmailKeys[dedupeKey] = true;
+                var remSubj = 'Meeting Reminder (' + remainingLabel + '): ' + m.title;
+                var remBody = [
+                  'Heads up — your upcoming meeting is starting soon!',
+                  '',
+                  'Meeting: ' + m.title,
+                  'Starts: ' + formatReadableDate(m.date) + ' at ' + formatTime12(m.start) + ' (' + remainingLabel + ')',
+                  'Link / Location: ' + (m.location || 'Video Call'),
+                  '',
+                  '(' + stage.label + ' — MeetFlow AI)',
+                ].join('\n');
+                Store.sendViaGmail(state.profile.email.trim(), remSubj, remBody, state.profile.email.trim())
+                  .catch(function (err) { console.warn('Reminder Gmail failed:', err); });
+              }
             }
           }
         });
@@ -800,12 +817,22 @@
     return 'TBD';
   }
 
-  function buildMeetingInviteBody(meeting, isSelf) {
+  function buildMeetingInviteBody(meeting, isSelf, eventType) {
+    var mode = eventType || 'scheduled';
     var parsedPeople = splitParticipantsAndEmails(meeting.participants);
+    var intro = mode === 'rescheduled'
+      ? (isSelf
+          ? 'Your meeting has been rescheduled in MeetFlow AI. Here are the updated details:'
+          : 'Hi, the following meeting has been rescheduled. Please note the updated time:')
+      : mode === 'cancelled'
+        ? (isSelf
+            ? 'Your meeting has been cancelled and removed from your schedule via MeetFlow AI.'
+            : 'Hi, the following meeting has been cancelled by the organizer.')
+        : (isSelf
+            ? 'Your meeting has been scheduled and saved to your calendar via MeetFlow AI.'
+            : 'Hi, you have been invited to the following meeting scheduled via MeetFlow AI.');
     var lines = [
-      isSelf
-        ? 'Your meeting has been scheduled and saved to your calendar via MeetFlow AI.'
-        : 'Hi, you have been invited to the following meeting scheduled via MeetFlow AI.',
+      intro,
       '',
       'Meeting: ' + meeting.title,
       'Date: ' + formatReadableDate(meeting.date) + ' (' + meeting.date + ')',
@@ -813,31 +840,35 @@
       'Link / Location: ' + (meeting.location || 'Video Call'),
     ];
     if (parsedPeople.names) lines.push('Participants: ' + parsedPeople.names);
-    if (meeting.agenda) lines.push('Agenda: ' + meeting.agenda);
-    lines.push('', isSelf ? '— MeetFlow AI' : 'Looking forward to speaking with you!\n— ' + (state.profile.name || 'MeetFlow AI'));
+    if (meeting.agenda && mode !== 'cancelled') lines.push('Agenda: ' + meeting.agenda);
+    lines.push('', isSelf ? '— MeetFlow AI' : (mode === 'cancelled' ? 'Sorry for any inconvenience.\n— ' : 'Looking forward to speaking with you!\n— ') + (state.profile.name || 'MeetFlow AI'));
     return lines.join('\n');
   }
 
-  async function sendMeetingGmailNotice(meeting, recipients, includeSelf) {
+  async function sendMeetingGmailNotice(meeting, recipients, includeSelf, eventType) {
+    var mode = eventType || 'scheduled';
     var sentTo = [];
     var failed = [];
     var ownerEmail = (state.profile && state.profile.email) ? state.profile.email.trim() : '';
 
+    var selfPrefix = mode === 'rescheduled' ? 'Meeting Rescheduled: ' : mode === 'cancelled' ? 'Meeting Cancelled: ' : 'Meeting Confirmed: ';
+    var guestPrefix = mode === 'rescheduled' ? 'Meeting Rescheduled: ' : mode === 'cancelled' ? 'Meeting Cancelled: ' : 'Meeting Invite: ';
+
     var targets = [];
     if (includeSelf && ownerEmail) {
-      targets.push({ email: ownerEmail, isSelf: true, subject: 'Meeting Confirmed: ' + meeting.title });
+      targets.push({ email: ownerEmail, isSelf: true, subject: selfPrefix + meeting.title });
     }
     (recipients || []).forEach(function (em) {
       var clean = String(em || '').trim();
       if (!clean || clean.toLowerCase() === ownerEmail.toLowerCase()) return;
-      targets.push({ email: clean, isSelf: false, subject: 'Meeting Invite: ' + meeting.title });
+      targets.push({ email: clean, isSelf: false, subject: guestPrefix + meeting.title });
     });
 
     if (!targets.length) return { sentTo: sentTo, failed: failed };
 
     for (var i = 0; i < targets.length; i++) {
       var t = targets[i];
-      var body = buildMeetingInviteBody(meeting, t.isSelf);
+      var body = buildMeetingInviteBody(meeting, t.isSelf, mode);
       try {
         var res = await Store.sendViaGmail(t.email, t.subject, body, ownerEmail);
         var sentLive = Boolean(res && res.sent);
@@ -1152,9 +1183,9 @@
         (!m.googleEventId && hasGoogleToken() ? '<label class="checkbox-label"><input type="checkbox" id="mf-push-google" checked><span>Save to Google Calendar &amp; generate Google Meet link</span></label>' : '') +
         (hasGoogleToken()
           ? (m.id
-            ? '<label class="checkbox-label"><input type="checkbox" id="mf-email-confirm"><span>Send Gmail invite to attendee email(s)</span></label>'
+            ? '<label class="checkbox-label"><input type="checkbox" id="mf-email-confirm"><span>Send Gmail update/invite to me &amp; attendee email(s)</span></label>'
             : '<label class="checkbox-label"><input type="checkbox" id="mf-email-confirm" checked><span>Send Gmail confirmation to me &amp; invites to attendee emails</span></label>')
-          : '<div class="auth-banner" style="display:block;font-size:12.5px;line-height:1.5;"><strong>Note:</strong> Google sync token is not active in this browser session. To auto-send Gmail confirmations &amp; Meet links, click <strong>Refresh Sync</strong> in Settings or Calendar first.</div>') +
+          : '<div class="auth-banner" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;font-size:12.5px;line-height:1.45;"><span><strong>Gmail token expired:</strong> Refresh sync to send confirmation &amp; invite emails + Meet links.</span><button type="button" class="btn btn-primary btn-sm" id="mf-refresh-google">Refresh Sync</button></div>') +
       '</div><div class="modal-footer modal-footer-gap">' +
         (m.id ? '<button type="button" class="btn btn-danger btn-sm" id="mf-delete" style="margin-right:auto;">Delete</button>' : '') +
         (m.id ? '<button type="button" class="btn btn-outline btn-sm" id="mf-send-invite">Send Link</button>' : '') +
@@ -1163,6 +1194,8 @@
       '</div></form>',
       function (root) {
         root.querySelector('#mf-cancel').addEventListener('click', closeModal);
+        var refreshBtn = root.querySelector('#mf-refresh-google');
+        if (refreshBtn) refreshBtn.addEventListener('click', triggerGoogleConnect);
         var invBtn = root.querySelector('#mf-send-invite');
         if (invBtn) {
           invBtn.addEventListener('click', function () { openMeetingInviteModal(m); });
@@ -1171,9 +1204,25 @@
         if (delBtn) {
           delBtn.addEventListener('click', async function () {
             try {
+              var cancelEmails = extractEmails(m.participants || '');
+              if (m.googleEventId && hasGoogleToken()) {
+                await Store.deleteGoogleCalendarEvent(m.googleEventId, cancelEmails.length > 0);
+              }
               await Store.deleteMeeting(state.userId, m.id);
               state.meetings = state.meetings.filter(function (x) { return x.id !== m.id; });
-              await recordMeetingHistory(m, 'deleted', 'Meeting deleted from calendar');
+              await recordMeetingHistory(m, 'deleted', 'Meeting deleted & cancelled');
+              if (hasGoogleToken()) {
+                var cNotice = await sendMeetingGmailNotice(m, cancelEmails, true, 'cancelled');
+                if (cNotice.sentTo.length) showToast('Cancellation email sent to: ' + cNotice.sentTo.join(', '), 'success');
+              }
+              pushNotification({
+                title: 'Meeting Cancelled: ' + m.title,
+                body: formatReadableDate(m.date) + ' at ' + formatTime12(m.start),
+                category: 'meeting',
+                targetView: 'meetings',
+                toast: false,
+                desktop: true,
+              });
               updateChrome(); closeModal(); renderView(); showToast('Meeting deleted.', 'success');
             } catch (err) { handleDbError(err); }
           });
@@ -1218,9 +1267,10 @@
               }
             }
             var saved = await Store.upsertMeeting(state.userId, draft);
+            var timeChanged = false;
             if (m.id) {
               state.meetings = state.meetings.map(function (x) { return x.id === m.id ? saved : x; });
-              var timeChanged = m.date !== saved.date || m.start !== saved.start || m.end !== saved.end;
+              timeChanged = m.date !== saved.date || m.start !== saved.start || m.end !== saved.end;
               recordMeetingHistory(
                 saved,
                 timeChanged ? 'rescheduled' : 'updated',
@@ -1228,18 +1278,36 @@
                   ? 'Rescheduled from ' + m.date + ' ' + formatTime12(m.start) + ' to ' + saved.date + ' ' + formatTime12(saved.start)
                   : 'Meeting details updated'
               );
+              pushNotification({
+                title: (timeChanged ? 'Meeting Rescheduled: ' : 'Meeting Updated: ') + saved.title,
+                body: formatReadableDate(saved.date) + ' at ' + formatTime12(saved.start),
+                category: 'meeting',
+                targetView: 'meetings',
+                toast: false,
+                desktop: timeChanged,
+              });
             } else {
               state.meetings.push(saved);
               recordMeetingHistory(saved, 'created', saved.source === 'google_calendar' ? 'Created & synced to Google Calendar' : 'Created manually');
+              pushNotification({
+                title: 'Meeting Scheduled: ' + saved.title,
+                body: formatReadableDate(saved.date) + ' at ' + formatTime12(saved.start) + (saved.location && /https?:\/\//i.test(saved.location) ? ' · Meet link ready' : ''),
+                category: 'meeting',
+                targetView: 'meetings',
+                toast: false,
+                desktop: true,
+              });
             }
 
-            var shouldSendEmail = Boolean(emailCb && (emailCb.checked || (m.id && newAttendees.length)));
+            var shouldSendEmail = Boolean(hasGoogleToken() && ((emailCb && emailCb.checked) || (m.id && (newAttendees.length || timeChanged))));
             if (shouldSendEmail) {
-              var emailTargets = m.id ? (emailCb.checked ? attendeeList : newAttendees) : attendeeList;
-              var notice = await sendMeetingGmailNotice(saved, emailTargets, !m.id);
+              var emailType = (m.id && timeChanged) ? 'rescheduled' : 'scheduled';
+              var includeSelf = !m.id || timeChanged || Boolean(emailCb && emailCb.checked);
+              var emailTargets = m.id ? ((timeChanged || (emailCb && emailCb.checked)) ? attendeeList : newAttendees) : attendeeList;
+              var notice = await sendMeetingGmailNotice(saved, emailTargets, includeSelf, emailType);
               if (notice.sentTo.length) {
                 showToast('Gmail sent to: ' + notice.sentTo.join(', '), 'success');
-                recordMeetingHistory(saved, 'invite_sent', 'Gmail sent to: ' + notice.sentTo.join(', '));
+                recordMeetingHistory(saved, 'invite_sent', (emailType === 'rescheduled' ? 'Reschedule' : 'Meeting') + ' email sent to: ' + notice.sentTo.join(', '));
               }
               if (notice.failed.length) {
                 showToast('Email failed: ' + notice.failed[0], 'error');
@@ -1249,8 +1317,8 @@
               }
             } else if (!m.id && !hasGoogleToken()) {
               showToast('Meeting saved in MeetFlow only — click Refresh Sync to enable Gmail emails & Meet link.', 'error');
-            } else if (m.id && newAttendees.length && !hasGoogleToken()) {
-              showToast('Meeting updated locally — click Refresh Sync to send Gmail invite to ' + newAttendees.join(', '), 'error');
+            } else if (m.id && (newAttendees.length || timeChanged) && !hasGoogleToken()) {
+              showToast('Meeting updated locally — click Refresh Sync to send Gmail notification emails.', 'error');
             }
             updateChrome(); closeModal(); renderView();
             if (saved.source === 'google_calendar' && !m.id) {
@@ -1571,7 +1639,7 @@
         '<button type="button" class="btn btn-primary btn-sm" id="mtg-new-btn">+ New Meeting</button></div></div>' +
       '<div class="filter-bar"><div class="pill-group">' + ['upcoming', 'completed', 'all'].map(function (f) { return '<button type="button" class="filter-pill' + (ui.meetingFilter === f ? ' active' : '') + '" data-mtg-filter="' + f + '">' + (f.charAt(0).toUpperCase() + f.slice(1)) + '</button>'; }).join('') + '</div><span class="panel-meta">' + list.length + ' meeting(s)</span></div>' +
       '<div class="panel">' + (list.length ? '<div class="item-list">' + list.map(function (m) {
-        return '<div class="item-card item-accent-' + esc(m.color) + '"><div class="item-main"><div class="item-title-row"><span class="item-title' + (m.status === 'completed' ? ' done' : '') + '">' + esc(m.title) + '</span>' + (m.source === 'google_calendar' ? '<span class="chip chip-emerald">Google Calendar</span>' : '') + '<span class="chip ' + (m.status === 'completed' ? 'chip-slate' : 'chip-teal') + '">' + (m.status === 'completed' ? 'Done' : 'Upcoming') + '</span></div><div class="item-meta">' + formatReadableDate(m.date) + ' · ' + formatTime12(m.start) + ' – ' + formatTime12(m.end) + ' · ' + esc(m.location) + '</div><div class="item-meta">Participants: ' + esc(m.participants) + '</div></div><div class="item-actions"><button type="button" class="btn btn-outline btn-sm" data-mtg-invite="' + esc(m.id) + '">Send Link</button><button type="button" class="btn btn-outline btn-sm" data-mtg-toggle="' + esc(m.id) + '">' + (m.status === 'completed' ? 'Reopen' : 'Done') + '</button><button type="button" class="btn btn-outline btn-sm" data-mtg-edit="' + esc(m.id) + '">Edit</button><button type="button" class="icon-btn danger" data-mtg-del="' + esc(m.id) + '"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14H6L5 6"></path></svg></button></div></div>';
+        return '<div class="item-card item-accent-' + esc(m.color) + '"><div class="item-main"><div class="item-title-row"><span class="item-title' + (m.status === 'completed' ? ' done' : '') + '">' + esc(m.title) + '</span>' + (m.source === 'google_calendar' ? '<span class="chip chip-emerald">Google Calendar</span>' : '<span class="chip chip-amber">Not synced</span>') + '<span class="chip ' + (m.status === 'completed' ? 'chip-slate' : 'chip-teal') + '">' + (m.status === 'completed' ? 'Done' : 'Upcoming') + '</span></div><div class="item-meta">' + formatReadableDate(m.date) + ' · ' + formatTime12(m.start) + ' – ' + formatTime12(m.end) + ' · ' + esc(m.location) + '</div><div class="item-meta">Participants: ' + esc(m.participants) + '</div></div><div class="item-actions"><button type="button" class="btn btn-outline btn-sm" data-mtg-invite="' + esc(m.id) + '">Send Link</button><button type="button" class="btn btn-outline btn-sm" data-mtg-toggle="' + esc(m.id) + '">' + (m.status === 'completed' ? 'Reopen' : 'Done') + '</button><button type="button" class="btn btn-outline btn-sm" data-mtg-edit="' + esc(m.id) + '">Edit</button><button type="button" class="icon-btn danger" data-mtg-del="' + esc(m.id) + '"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14H6L5 6"></path></svg></button></div></div>';
       }).join('') + '</div>' : '<div class="empty-state">No meetings match your filter.</div>') + '</div>';
 
     var ms = appContent.querySelector('#mtg-sync-btn'); if (ms) ms.addEventListener('click', function () { runCalendarSync(ms); });
@@ -1597,9 +1665,27 @@
         var id = b.getAttribute('data-mtg-del');
         var m = state.meetings.find(function (x) { return x.id === id; });
         try {
+          var cancelEmails = m ? extractEmails(m.participants || '') : [];
+          if (m && m.googleEventId && hasGoogleToken()) {
+            await Store.deleteGoogleCalendarEvent(m.googleEventId, cancelEmails.length > 0);
+          }
           await Store.deleteMeeting(state.userId, id);
           state.meetings = state.meetings.filter(function (x) { return x.id !== id; });
-          if (m) await recordMeetingHistory(m, 'deleted', 'Meeting deleted from calendar');
+          if (m) {
+            await recordMeetingHistory(m, 'deleted', 'Meeting deleted & cancelled');
+            if (hasGoogleToken()) {
+              var cNotice = await sendMeetingGmailNotice(m, cancelEmails, true, 'cancelled');
+              if (cNotice.sentTo.length) showToast('Cancellation email sent to: ' + cNotice.sentTo.join(', '), 'success');
+            }
+            pushNotification({
+              title: 'Meeting Cancelled: ' + m.title,
+              body: formatReadableDate(m.date) + ' at ' + formatTime12(m.start),
+              category: 'meeting',
+              targetView: 'meetings',
+              toast: false,
+              desktop: true,
+            });
+          }
           updateChrome(); renderMeetings(); showToast('Meeting deleted.', 'success');
         } catch (err) { handleDbError(err); }
       });
@@ -2281,6 +2367,13 @@
           '<div><h3 class="panel-title">Automatic 3-Stage Meeting Alerts</h3><p class="panel-meta">When a meeting is 1 hour away, MeetFlow AI automatically notifies you 3 times: <strong>40 min before</strong> (20m mark), <strong>20 min before</strong> (40m mark), and <strong>5 min before</strong>.</p></div>' +
           '<label class="switch" title="Enable 3-stage meeting reminders"><input type="checkbox" id="rem-auto-toggle"' + (state.preferences.meetingReminders !== false ? ' checked' : '') + '><span class="switch-slider"></span></label>' +
         '</div>' +
+        '<div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;padding:10px 12px;margin-bottom:12px;border:1px solid var(--color-border);border-radius:var(--radius-md);background:var(--color-bg);">' +
+          '<div><strong style="font-size:13px;">Also send 3-stage alerts to my Gmail</strong><div class="panel-meta">' + (hasGoogleToken() ? 'Sends reminder emails to ' + esc(state.profile.email || 'your account') : 'Click Refresh Sync to deliver reminder emails to your Gmail') + '</div></div>' +
+          '<div style="display:flex;align-items:center;gap:10px;">' +
+            (!hasGoogleToken() ? '<button type="button" class="btn btn-outline btn-sm" id="rem-refresh-google">Refresh Sync</button>' : '') +
+            '<label class="switch" title="Email 3-stage meeting reminders to my Gmail"><input type="checkbox" id="rem-email-toggle"' + (state.preferences.emailDigest ? ' checked' : '') + '><span class="switch-slider"></span></label>' +
+          '</div>' +
+        '</div>' +
         (nextMeeting
           ? (function () {
               var minsLeft = Math.max(0, Math.ceil((meetingStartMs(nextMeeting) - nowMs) / 60000));
@@ -2336,6 +2429,20 @@
         } catch (err) { handleDbError(err); }
       });
     }
+
+    var remEmailToggle = appContent.querySelector('#rem-email-toggle');
+    if (remEmailToggle) {
+      remEmailToggle.addEventListener('change', async function () {
+        state.preferences.emailDigest = remEmailToggle.checked;
+        try {
+          await Store.saveProfile(state.userId, state.profile, state.preferences);
+          showToast(remEmailToggle.checked ? 'Gmail meeting reminder emails enabled!' : 'Gmail reminder emails turned off.', 'success');
+        } catch (err) { handleDbError(err); }
+      });
+    }
+
+    var remRefreshBtn = appContent.querySelector('#rem-refresh-google');
+    if (remRefreshBtn) remRefreshBtn.addEventListener('click', triggerGoogleConnect);
 
     var remEnableBtn = appContent.querySelector('#rem-enable-desktop');
     if (remEnableBtn) {
