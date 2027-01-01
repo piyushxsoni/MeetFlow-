@@ -731,7 +731,50 @@
     });
   }
 
+  function splitParticipantsAndEmails(raw) {
+    var text = String(raw || '').trim();
+    if (!text || text === 'TBD') return { names: '', emails: '' };
+    var emails = extractEmails(text);
+    // Strip matched emails and empty separators to preserve human-readable participant names
+    var cleaned = text
+      .replace(/\(\s*[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}(?:\s*[,;]\s*[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})*\s*\)/g, ' ')
+      .replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, ' ')
+      .replace(/[|·]/g, ',');
+    var nameParts = cleaned.split(/[,;]+/).map(function (p) { return p.trim(); }).filter(function (p) {
+      return p && p.toUpperCase() !== 'TBD';
+    });
+    var seenNames = {};
+    var uniqueNames = nameParts.filter(function (n) {
+      var k = n.toLowerCase();
+      if (seenNames[k]) return false;
+      seenNames[k] = true;
+      return true;
+    });
+    return { names: uniqueNames.join(', '), emails: emails.join(', ') };
+  }
+
+  function combineParticipantsAndEmails(namesRaw, emailsArr) {
+    var cleanNames = String(namesRaw || '').trim();
+    if (cleanNames.toUpperCase() === 'TBD') cleanNames = '';
+    var seen = {};
+    var cleanEmails = (emailsArr || []).filter(function (e) {
+      var k = String(e || '').toLowerCase();
+      if (!k || seen[k]) return false;
+      seen[k] = true;
+      return true;
+    });
+    if (cleanNames && cleanEmails.length) {
+      // Avoid duplicating if the user already pasted the exact email inside Participants
+      var nameOnly = splitParticipantsAndEmails(cleanNames).names;
+      return nameOnly ? (nameOnly + ' · ' + cleanEmails.join(', ')) : cleanEmails.join(', ');
+    }
+    if (cleanNames) return cleanNames;
+    if (cleanEmails.length) return cleanEmails.join(', ');
+    return 'TBD';
+  }
+
   function buildMeetingInviteBody(meeting, isSelf) {
+    var parsedPeople = splitParticipantsAndEmails(meeting.participants);
     var lines = [
       isSelf
         ? 'Your meeting has been scheduled and saved to your calendar via MeetFlow AI.'
@@ -742,6 +785,7 @@
       'Time: ' + formatTime12(meeting.start) + ' – ' + formatTime12(meeting.end),
       'Link / Location: ' + (meeting.location || 'Video Call'),
     ];
+    if (parsedPeople.names) lines.push('Participants: ' + parsedPeople.names);
     if (meeting.agenda) lines.push('Agenda: ' + meeting.agenda);
     lines.push('', isSelf ? '— MeetFlow AI' : 'Looking forward to speaking with you!\n— ' + (state.profile.name || 'MeetFlow AI'));
     return lines.join('\n');
@@ -1068,17 +1112,19 @@
   // ------------------------------------------------------------------------
   function openMeetingModal(existing, presetDate) {
     var m = existing || { id: null, title: '', date: presetDate || Store.todayISO(), start: '10:00', end: '10:30', location: 'Video Call', participants: '', agenda: '', color: 'teal', status: 'upcoming', googleEventId: null, source: 'manual' };
+    var parsedPeople = splitParticipantsAndEmails(m.participants);
     openModal(m.id ? 'Edit Meeting' : 'Schedule Meeting',
       '<form id="meeting-form"><div class="modal-body modal-form-body">' +
         '<div class="field-group"><label class="field-label" for="mf-title">Meeting Title</label><input id="mf-title" class="input-control" type="text" required value="' + esc(m.title) + '"></div>' +
         '<div class="form-grid-2"><div class="field-group"><label class="field-label" for="mf-date">Date</label><input id="mf-date" class="input-control" type="date" required value="' + esc(m.date) + '"></div><div class="field-group"><label class="field-label" for="mf-color">Color</label><select id="mf-color" class="input-control"><option value="teal"' + (m.color === 'teal' ? ' selected' : '') + '>Deep Teal</option><option value="emerald"' + (m.color === 'emerald' ? ' selected' : '') + '>Emerald</option><option value="slate"' + (m.color === 'slate' ? ' selected' : '') + '>Slate</option></select></div></div>' +
         '<div class="form-grid-2"><div class="field-group"><label class="field-label" for="mf-start">Start</label><input id="mf-start" class="input-control" type="time" required value="' + esc(m.start) + '"></div><div class="field-group"><label class="field-label" for="mf-end">End</label><input id="mf-end" class="input-control" type="time" required value="' + esc(m.end) + '"></div></div>' +
-        '<div class="form-grid-2"><div class="field-group"><label class="field-label" for="mf-location">Location / Meet Link</label><input id="mf-location" class="input-control" type="text" value="' + esc(m.location) + '" placeholder="Auto Meet link when synced"></div><div class="field-group"><label class="field-label" for="mf-participants">Attendee Email(s)</label><input id="mf-participants" class="input-control" type="text" value="' + esc(m.participants) + '" placeholder="name@gmail.com, client@company.com"></div></div>' +
+        '<div class="form-grid-2"><div class="field-group"><label class="field-label" for="mf-location">Location / Meet Link</label><input id="mf-location" class="input-control" type="text" value="' + esc(m.location) + '" placeholder="Auto Meet link when synced"></div><div class="field-group"><label class="field-label" for="mf-participants">Participants</label><input id="mf-participants" class="input-control" type="text" value="' + esc(parsedPeople.names) + '" placeholder="e.g. Founder, Rahul, Client"></div></div>' +
+        '<div class="field-group"><label class="field-label" for="mf-attendee-emails">Attendee Email(s)</label><input id="mf-attendee-emails" class="input-control" type="text" value="' + esc(parsedPeople.emails) + '" placeholder="founder@company.com, rahul@gmail.com"></div>' +
         '<div class="field-group"><label class="field-label" for="mf-agenda">Agenda / Notes</label><textarea id="mf-agenda" class="input-control">' + esc(m.agenda) + '</textarea></div>' +
         (!m.id && hasGoogleToken() ? '<label class="checkbox-label"><input type="checkbox" id="mf-push-google" checked><span>Save to Google Calendar &amp; generate Google Meet link</span></label>' : '') +
         (hasGoogleToken()
           ? '<label class="checkbox-label"><input type="checkbox" id="mf-email-confirm" checked><span>Send Gmail confirmation to me &amp; invites to attendee emails</span></label>'
-          : '<div class="auth-banner" style="font-size:12.5px;"><strong>Note:</strong> Google sync token is not active in this browser session. To auto-send Gmail confirmations &amp; Meet links, click <strong>Refresh Sync</strong> in Settings or Calendar first.</div>') +
+          : '<div class="auth-banner" style="display:block;font-size:12.5px;line-height:1.5;"><strong>Note:</strong> Google sync token is not active in this browser session. To auto-send Gmail confirmations &amp; Meet links, click <strong>Refresh Sync</strong> in Settings or Calendar first.</div>') +
       '</div><div class="modal-footer modal-footer-gap">' +
         (m.id ? '<button type="button" class="btn btn-danger btn-sm" id="mf-delete" style="margin-right:auto;">Delete</button>' : '') +
         (m.id ? '<button type="button" class="btn btn-outline btn-sm" id="mf-send-invite">Send Link</button>' : '') +
@@ -1106,6 +1152,9 @@
           e.preventDefault();
           var btn = root.querySelector('#mf-submit'); btn.disabled = true;
           try {
+            var rawParticipantNames = root.querySelector('#mf-participants').value.trim();
+            var rawAttendeeEmails = root.querySelector('#mf-attendee-emails').value.trim();
+            var attendeeList = extractEmails(rawAttendeeEmails + ' ' + rawParticipantNames);
             var draft = {
               id: m.id,
               title: root.querySelector('#mf-title').value.trim(),
@@ -1113,7 +1162,7 @@
               start: root.querySelector('#mf-start').value,
               end: root.querySelector('#mf-end').value,
               location: root.querySelector('#mf-location').value.trim() || 'Video Call',
-              participants: root.querySelector('#mf-participants').value.trim() || 'TBD',
+              participants: combineParticipantsAndEmails(rawParticipantNames, attendeeList),
               agenda: root.querySelector('#mf-agenda').value.trim(),
               color: root.querySelector('#mf-color').value,
               status: m.status || 'upcoming',
@@ -1122,7 +1171,6 @@
             };
             var pushCb = root.querySelector('#mf-push-google');
             var emailCb = root.querySelector('#mf-email-confirm');
-            var attendeeList = extractEmails(draft.participants);
             if (!m.id && pushCb && pushCb.checked) {
               var gRes = await Store.pushMeetingToGoogleCalendar(draft, attendeeList);
               if (gRes && gRes.id) {
@@ -1157,8 +1205,8 @@
               if (notice.failed.length) {
                 showToast('Email failed: ' + notice.failed[0], 'error');
               }
-              if (!attendeeList.length && draft.participants && draft.participants !== 'TBD') {
-                showToast('Note: add valid email addresses (with @) in Attendee Email(s) to invite others.', 'error');
+              if (rawAttendeeEmails && !extractEmails(rawAttendeeEmails).length) {
+                showToast('Please enter valid email addresses (with @) in Attendee Email(s).', 'error');
               }
             } else if (!m.id && !hasGoogleToken()) {
               showToast('Meeting saved in MeetFlow only — click Refresh Sync to enable Gmail emails & Meet link.', 'error');
