@@ -778,7 +778,7 @@
       weekday: now.toLocaleDateString('en-US', { weekday: 'long' }),
       nowTime: now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true }),
       timezone: (state.profile && state.profile.timezone) || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
-      meetings: state.meetings.map(function (m) { return { title: m.title, date: m.date, start: m.start, end: m.end, location: m.location, participants: m.participants, status: m.status }; }),
+      meetings: state.meetings.map(function (m) { return { id: m.id, title: m.title, date: m.date, start: m.start, end: m.end, location: m.location, participants: m.participants, status: m.status }; }),
       tasks: state.tasks.map(function (t) { return { title: t.title, due: t.due, priority: t.priority, category: t.category, status: t.status }; }),
       unreadEmails: state.emails.filter(function (e) { return e.folder === 'inbox' && e.unread; }).map(function (e) { return { from: e.from, subject: e.subject, time: e.time }; }),
       reminders: state.reminders.filter(function (r) { return r.active; }).map(function (r) { return { title: r.title, date: r.date, time: r.time }; }),
@@ -1037,106 +1037,179 @@
   // ------------------------------------------------------------------------
   // AI Assistant Action Executor + Local Command Fallback
   // ------------------------------------------------------------------------
-  async function executeAssistantAction(action, originalPrompt) {
-    if (!action || typeof action !== 'object') return '';
-    if (action.type === 'add_task' && action.title) {
-      var st = ['todo', 'in_progress', 'completed'].indexOf(action.status) !== -1 ? action.status : 'todo';
-      var savedTask = await Store.upsertTask(state.userId, {
-        title: String(action.title).trim(),
-        due: action.due || Store.todayISO(),
-        priority: ['high', 'medium', 'low'].indexOf(action.priority) !== -1 ? action.priority : 'medium',
-        category: action.category || 'General',
-        status: st,
-      });
-      state.tasks.unshift(savedTask);
-      showToast('AI added task: ' + savedTask.title, 'success');
-      return '';
-    } else if (action.type === 'update_task_status' && action.taskTitle) {
-      var targetStatus = ['todo', 'in_progress', 'completed'].indexOf(action.status) !== -1 ? action.status : 'in_progress';
-      var needle = String(action.taskTitle).toLowerCase();
-      var found = state.tasks.find(function (t) { return t.title.toLowerCase().indexOf(needle) !== -1; });
-      if (found) {
-        var upd = await Store.upsertTask(state.userId, Object.assign({}, found, { status: targetStatus, completed: targetStatus === 'completed' }));
-        state.tasks = state.tasks.map(function (t) { return t.id === found.id ? upd : t; });
-        showToast('Moved "' + upd.title + '" to ' + targetStatus.replace('_', ' '), 'success');
-      }
-      return '';
-    } else if (action.type === 'email_meeting_invite' && action.to) {
-      await Store.ensureGoogleToken();
-      var mNeedle = String(action.meetingTitle || '').toLowerCase();
-      var mtgFound = state.meetings.find(function (x) { return mNeedle && x.title.toLowerCase().indexOf(mNeedle) !== -1; }) || state.meetings[state.meetings.length - 1];
-      if (!mtgFound) return 'No matching meeting found to send.';
-      var notice = await sendMeetingGmailNotice(mtgFound, extractEmails(action.to), false, 'scheduled');
-      if (notice.sentTo.length) return 'Sent meeting link for "' + mtgFound.title + '" via Gmail to: ' + notice.sentTo.join(', ');
-      return 'Could not deliver via Gmail: ' + (notice.failed.join('; ') || 'connect Google first.');
-    } else if (action.type === 'schedule_meeting' && action.title) {
-      // Collect attendee emails from every possible field + raw prompt so none are missed
-      var attendeeSources = [];
-      if (Array.isArray(action.attendees)) attendeeSources.push(action.attendees.join(', '));
-      else if (action.attendees) attendeeSources.push(String(action.attendees));
-      if (Array.isArray(action.emails)) attendeeSources.push(action.emails.join(', '));
-      else if (action.emails) attendeeSources.push(String(action.emails));
-      if (action.participants) attendeeSources.push(String(action.participants));
-      if (originalPrompt) attendeeSources.push(String(originalPrompt));
-      var attendees = extractEmails(attendeeSources.join(', '));
+  // Execute ONE or MANY AI Assistant actions (supports batch 15-min interview slots accurately!)
+  async function executeAssistantActions(actionsInput, originalPrompt) {
+    var list = Array.isArray(actionsInput)
+      ? actionsInput.filter(function (a) { return a && typeof a === 'object'; }).slice(0, 25)
+      : (actionsInput && typeof actionsInput === 'object' ? [actionsInput] : []);
+    if (!list.length) return '';
 
-      var mtg = {
-        title: String(action.title).trim(),
-        date: action.date || Store.todayISO(),
-        start: action.start || '15:00',
-        end: action.end || '15:30',
-        location: action.location || 'Video Call',
-        participants: attendees.length ? attendees.join(', ') : (action.participants ? String(action.participants).trim() : 'Self'),
-        agenda: action.agenda ? String(action.agenda).trim() : 'Scheduled via MeetFlow AI.',
-        color: 'teal',
-        status: 'upcoming',
-        source: 'manual',
-      };
+    var schedCount = list.filter(function (a) { return a.type === 'schedule_meeting'; }).length;
+    var isBatchSchedule = schedCount > 1;
+    var liveToken = list.some(function (a) { return a.type === 'schedule_meeting' || a.type === 'email_meeting_invite'; })
+      ? await Store.ensureGoogleToken()
+      : null;
 
-      // Silently refresh Google token if expired so Calendar + Meet + Gmail ALWAYS run automatically
-      var liveToken = await Store.ensureGoogleToken();
-      var gResult = null;
-      if (liveToken) {
-        gResult = await Store.pushMeetingToGoogleCalendar(mtg, attendees);
-        if (gResult && gResult.id) {
-          mtg.googleEventId = gResult.id;
-          mtg.source = 'google_calendar';
-          if (gResult.meetLink) mtg.location = gResult.meetLink;
-          else if (gResult.htmlLink) mtg.location = gResult.htmlLink;
+    var receipts = [];
+    var batchSummaryRows = [];
+
+    for (var idx = 0; idx < list.length; idx++) {
+      var action = list[idx];
+      if (action.type === 'add_task' && action.title) {
+        var st = ['todo', 'in_progress', 'completed'].indexOf(action.status) !== -1 ? action.status : 'todo';
+        var savedTask = await Store.upsertTask(state.userId, {
+          title: String(action.title).trim(),
+          due: action.due || Store.todayISO(),
+          priority: ['high', 'medium', 'low'].indexOf(action.priority) !== -1 ? action.priority : 'medium',
+          category: action.category || 'General',
+          status: st,
+        });
+        state.tasks.unshift(savedTask);
+        receipts.push('Task added: **' + savedTask.title + '** (' + formatReadableDate(savedTask.due) + ')');
+      } else if (action.type === 'update_task_status' && action.taskTitle) {
+        var targetStatus = ['todo', 'in_progress', 'completed'].indexOf(action.status) !== -1 ? action.status : 'in_progress';
+        var needle = String(action.taskTitle).toLowerCase();
+        var found = state.tasks.find(function (t) { return t.title.toLowerCase().indexOf(needle) !== -1; });
+        if (found) {
+          var upd = await Store.upsertTask(state.userId, Object.assign({}, found, { status: targetStatus, completed: targetStatus === 'completed' }));
+          state.tasks = state.tasks.map(function (t) { return t.id === found.id ? upd : t; });
+          receipts.push('Task moved: **' + upd.title + '** → ' + targetStatus.replace('_', ' '));
+        } else {
+          receipts.push('Task not found: "' + action.taskTitle + '"');
         }
+      } else if (action.type === 'email_meeting_invite' && action.to) {
+        // Strict matching ONLY — NEVER fall back to an unrelated meeting like an old "Founder se meeting"!
+        var mtgFound = null;
+        if (action.meetingId) {
+          mtgFound = state.meetings.find(function (x) { return x.id === action.meetingId; }) || null;
+        }
+        if (!mtgFound && action.meetingTitle) {
+          var mNeedle = String(action.meetingTitle).trim().toLowerCase();
+          var exactCandidates = state.meetings.filter(function (x) {
+            return x.title.toLowerCase() === mNeedle || x.title.toLowerCase().indexOf(mNeedle) !== -1;
+          });
+          if (action.date) {
+            var byDate = exactCandidates.filter(function (x) { return x.date === action.date; });
+            if (byDate.length) exactCandidates = byDate;
+          }
+          if (action.start) {
+            var byStart = exactCandidates.filter(function (x) { return x.start === action.start; });
+            if (byStart.length) exactCandidates = byStart;
+          }
+          // Only match if unambiguous or exact title+date/start matched
+          if (exactCandidates.length === 1 || (exactCandidates.length > 1 && action.date && action.start)) {
+            mtgFound = exactCandidates[0];
+          }
+        }
+        if (!mtgFound) {
+          receipts.push('Not sent — no exact matching meeting found in your calendar for "' + (action.meetingTitle || action.meetingId || 'unknown') + '". Nothing was emailed.');
+          continue;
+        }
+        var targetEmails = extractEmails(action.to);
+        if (!targetEmails.length) {
+          receipts.push('Not sent — invalid recipient email "' + action.to + '".');
+          continue;
+        }
+        var notice = await sendMeetingGmailNotice(mtgFound, targetEmails, false, 'scheduled');
+        if (notice.sentTo.length) {
+          recordMeetingHistory(mtgFound, 'invite_sent', 'Gmail sent to: ' + notice.sentTo.join(', '));
+          receipts.push('Sent **' + mtgFound.title + '** (' + formatReadableDate(mtgFound.date) + ', ' + formatTime12(mtgFound.start) + ' – ' + formatTime12(mtgFound.end) + ') to ' + notice.sentTo.join(', '));
+        }
+        if (notice.failed.length) {
+          receipts.push('Failed: ' + notice.failed.join('; '));
+        }
+      } else if (action.type === 'schedule_meeting' && action.title) {
+        // In batch mode, ONLY use THIS action's attendee email(s) — never leak all 7 emails from originalPrompt into slot #1!
+        var attendeeSources = [];
+        if (Array.isArray(action.attendees)) attendeeSources.push(action.attendees.join(', '));
+        else if (action.attendees) attendeeSources.push(String(action.attendees));
+        if (Array.isArray(action.emails)) attendeeSources.push(action.emails.join(', '));
+        else if (action.emails) attendeeSources.push(String(action.emails));
+        if (action.participants) attendeeSources.push(String(action.participants));
+        var attendees = extractEmails(attendeeSources.join(', '));
+        if (!attendees.length && !isBatchSchedule && originalPrompt) {
+          attendees = extractEmails(String(originalPrompt));
+        }
+
+        var mtg = {
+          title: String(action.title).trim(),
+          date: action.date || Store.todayISO(),
+          start: action.start || '15:00',
+          end: action.end || '15:30',
+          location: action.location || 'Video Call',
+          participants: attendees.length ? attendees.join(', ') : (action.participants ? String(action.participants).trim() : 'Self'),
+          agenda: action.agenda ? String(action.agenda).trim() : 'Scheduled via MeetFlow AI.',
+          color: 'teal',
+          status: 'upcoming',
+          source: 'manual',
+        };
+
+        var gResult = null;
+        if (liveToken) {
+          gResult = await Store.pushMeetingToGoogleCalendar(mtg, attendees);
+          if (gResult && gResult.id) {
+            mtg.googleEventId = gResult.id;
+            mtg.source = 'google_calendar';
+            if (gResult.meetLink) mtg.location = gResult.meetLink;
+            else if (gResult.htmlLink) mtg.location = gResult.htmlLink;
+          }
+        }
+
+        var savedMtg = await Store.upsertMeeting(state.userId, mtg);
+        state.meetings.push(savedMtg);
+        recordMeetingHistory(savedMtg, 'created', 'Scheduled via MeetFlow AI Assistant' + (attendees.length ? ' · Invited: ' + attendees.join(', ') : ''));
+
+        // Send individual exact slot invite to candidate(s); for single meeting also email user confirmation
+        var emailReport = await sendMeetingGmailNotice(savedMtg, attendees, !isBatchSchedule, 'scheduled');
+        if (emailReport.sentTo.length) {
+          recordMeetingHistory(savedMtg, 'invite_sent', 'Gmail sent to: ' + emailReport.sentTo.join(', '));
+        }
+
+        var slotLabel = formatReadableDate(savedMtg.date) + ' · ' + formatTime12(savedMtg.start) + ' – ' + formatTime12(savedMtg.end);
+        var statusBits = [savedMtg.source === 'google_calendar' ? 'Calendar ✅' : 'Calendar ⚠️ (reconnect Google)'];
+        if (gResult && gResult.meetLink) statusBits.push(gResult.meetLink);
+        if (emailReport.sentTo.length) statusBits.push('Gmail sent to: ' + emailReport.sentTo.join(', '));
+        if (emailReport.failed.length) statusBits.push('Gmail failed: ' + emailReport.failed.join('; '));
+        receipts.push('- **' + savedMtg.title + '** (' + slotLabel + ') — ' + statusBits.join(' · '));
+        batchSummaryRows.push('- ' + slotLabel + ' — ' + savedMtg.title + ' — ' + (attendees.join(', ') || 'Self') + (gResult && gResult.meetLink ? ' (' + gResult.meetLink + ')' : ''));
       }
+    }
 
-      var savedMtg = await Store.upsertMeeting(state.userId, mtg);
-      state.meetings.push(savedMtg);
-      showToast('Scheduled: ' + savedMtg.title, 'success');
-      recordMeetingHistory(savedMtg, 'created', 'Scheduled via MeetFlow AI Assistant' + (attendees.length ? ' · Invited: ' + attendees.join(', ') : ''));
-
-      // Auto-send confirmation email to self + invite links to attendees via Gmail!
-      var emailReport = await sendMeetingGmailNotice(savedMtg, attendees, true, 'scheduled');
-      if (emailReport.sentTo.length) {
-        recordMeetingHistory(savedMtg, 'invite_sent', 'Gmail sent to: ' + emailReport.sentTo.join(', '));
+    // For batch schedules (>1 slots), send ONE clean consolidated summary email to the user instead of N duplicate self-emails
+    if (isBatchSchedule && batchSummaryRows.length) {
+      var ownerEmail = (state.profile && state.profile.email) ? state.profile.email.trim() : '';
+      if (ownerEmail && liveToken) {
+        try {
+          var sumSubj = 'Scheduled ' + batchSummaryRows.length + ' Meetings — MeetFlow AI Summary';
+          var sumBody = ['Your ' + batchSummaryRows.length + ' meeting slots have been scheduled:', '', batchSummaryRows.join('\n'), '', '— MeetFlow AI'].join('\n');
+          await Store.sendViaGmail(ownerEmail, sumSubj, sumBody, ownerEmail);
+          receipts.push('- Summary confirmation sent to your Gmail: ' + ownerEmail);
+        } catch (e) { /* non-fatal */ }
       }
       pushNotification({
-        title: 'Meeting Scheduled: ' + savedMtg.title,
-        body: formatReadableDate(savedMtg.date) + ' at ' + formatTime12(savedMtg.start) + (savedMtg.location.indexOf('http') === 0 ? ' · Meet link ready' : ''),
+        title: 'Scheduled ' + batchSummaryRows.length + ' Meetings',
+        body: 'Individual calendar events, Meet links & invites processed.',
         category: 'meeting',
         targetView: 'meetings',
         toast: false,
         desktop: true,
       });
-
-      var summaryLines = [];
-      if (savedMtg.source === 'google_calendar') {
-        summaryLines.push('Google Calendar: Saved & synced');
-      } else {
-        summaryLines.push('Google Calendar: Connect Google once in Settings to auto-sync & generate Meet links');
-      }
-      if (gResult && gResult.meetLink) summaryLines.push('Google Meet link: ' + gResult.meetLink);
-      if (emailReport.sentTo.length) summaryLines.push('Gmail sent to: ' + emailReport.sentTo.join(', '));
-      if (emailReport.failed.length) summaryLines.push('Gmail note: ' + emailReport.failed.join('; '));
-      return summaryLines.join('\n');
+      showToast('Scheduled ' + batchSummaryRows.length + ' meeting slot(s)!', 'success');
+    } else if (schedCount === 1 && state.meetings.length) {
+      var latestM = state.meetings[state.meetings.length - 1];
+      showToast('Scheduled: ' + latestM.title, 'success');
+      pushNotification({
+        title: 'Meeting Scheduled: ' + latestM.title,
+        body: formatReadableDate(latestM.date) + ' at ' + formatTime12(latestM.start) + (latestM.location.indexOf('http') === 0 ? ' · Meet link ready' : ''),
+        category: 'meeting',
+        targetView: 'meetings',
+        toast: false,
+        desktop: true,
+      });
     }
-    return '';
+
+    if (!receipts.length) return '';
+    return '**Verified Execution Status:**\n' + receipts.join('\n');
   }
 
   async function runLocalFallbackCommand(rawText) {
@@ -1260,8 +1333,11 @@
             state.assistantHistory.slice(-11, -1)
           );
           replyText = (aiData && aiData.reply) ? aiData.reply : 'Done.';
-          if (aiData && aiData.action) {
-            var extraNote = await executeAssistantAction(aiData.action, trimmed);
+          var aiActions = (aiData && Array.isArray(aiData.actions) && aiData.actions.length)
+            ? aiData.actions
+            : (aiData && aiData.action ? [aiData.action] : []);
+          if (aiActions.length) {
+            var extraNote = await executeAssistantActions(aiActions, trimmed);
             if (extraNote) replyText += '\n\n' + extraNote;
           }
         } catch (edgeErr) {
@@ -2774,8 +2850,11 @@
                 state.assistantHistory.slice(0, -1).slice(-10)
               );
               replyText = (aiData && aiData.reply) ? aiData.reply : 'Done.';
-              if (aiData && aiData.action) {
-                var extraNote = await executeAssistantAction(aiData.action, newVal);
+              var aiActionsEdit = (aiData && Array.isArray(aiData.actions) && aiData.actions.length)
+                ? aiData.actions
+                : (aiData && aiData.action ? [aiData.action] : []);
+              if (aiActionsEdit.length) {
+                var extraNote = await executeAssistantActions(aiActionsEdit, newVal);
                 if (extraNote) replyText += '\n\n' + extraNote;
               }
             } catch (edgeErr) {

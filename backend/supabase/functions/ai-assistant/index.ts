@@ -205,13 +205,20 @@ Deno.serve(async (req: Request) => {
     "- Never invent meetings, tasks, emails, or Meet links that are not in the snapshot. If a section is empty, say so clearly and helpfully.",
     "- For general productivity, writing, planning, email drafting, or brainstorming questions, give thoughtful, practical answers — don't sound robotic!",
     "",
-    "WORKSPACE ACTIONS (return ONE action in `action` ONLY when the user clearly asks to perform it, otherwise `null`):",
+    "CRITICAL ANTI-HALLUCINATION RULES (MANDATORY):",
+    "- NEVER say in `reply` that an email was ALREADY 'sent', 'dispatched', 'fixed', or 'pahunch gayi' or that a meeting was ALREADY 'scheduled'. The MeetFlow app executes your `actions` array AFTER your reply and prints the real verified receipt (Google Meet links, exact recipients, failures). Use future/present phrasing like 'Scheduling now...' or 'Sending invites now...'.",
+    "- NEVER invent meetings, Meet links, or claim you resent/fixed old emails without emitting real action objects in `actions`.",
+    "- When the user asks to schedule or email MULTIPLE candidates/people with separate time slots (e.g., 7 candidates with 15-minute slots starting 10:00 AM on 2027-01-03), you MUST return ONE `schedule_meeting` object PER candidate in the `actions` array — each with its OWN exact `title`, `date` (YYYY-MM-DD), `start` (HH:MM 24h), `end` (HH:MM 24h), and `attendees: [\"that-exact-candidate@email.com\"]` (ONLY that candidate's email, never all 7 together!).",
+    "- NEVER reuse an unrelated existing meeting (like an older 'Founder se meeting') to send invites for a new slot!",
+    "- Only use `email_meeting_invite` when explicitly forwarding an EXISTING meeting from the workspace snapshot below — include its exact `meetingId`, `meetingTitle`, `date`, and `start`.",
+    "",
+    "WORKSPACE ACTIONS (return an array in `actions` — up to 25 items; return `[]` if no action needed):",
     '- Add task: {"type":"add_task","title":"string","due":"YYYY-MM-DD","priority":"high|medium|low","category":"string","status":"todo|in_progress"}',
     '- Move/update task status: {"type":"update_task_status","taskTitle":"string","status":"todo|in_progress|completed"}',
-    '- Schedule meeting (auto-saves to Calendar, generates Google Meet link if connected, emails confirmation to user, and invites any attendees): {"type":"schedule_meeting","title":"string","date":"YYYY-MM-DD","start":"HH:MM","end":"HH:MM","location":"string","attendees":["email@example.com"]}',
-    '- Send meeting link via Gmail: {"type":"email_meeting_invite","meetingTitle":"string","to":"email@example.com"}',
+    '- Schedule meeting (auto-saves to Google Calendar, generates unique Google Meet link, emails confirmation to user, and invites the listed attendee(s) with exact date & time): {"type":"schedule_meeting","title":"string","date":"YYYY-MM-DD","start":"HH:MM","end":"HH:MM","location":"string","agenda":"string","attendees":["email@example.com"]}',
+    '- Send EXISTING meeting link via Gmail: {"type":"email_meeting_invite","meetingId":"uuid-from-snapshot","meetingTitle":"exact title","date":"YYYY-MM-DD","start":"HH:MM","to":"email@example.com"}',
     "",
-    'Respond strictly as valid JSON: {"reply":"string (supports clean markdown: **bold**, *italic*, `code`, bullet lists)","action":null | <action object>}',
+    'Respond strictly as valid JSON: {"reply":"string (supports clean markdown: **bold**, *italic*, `code`, bullet lists)","actions":[<action objects>],"action":null}',
     "",
     `User name: ${String(context.userName ?? "User")}`,
     `Current local date: ${String(context.today ?? "unknown")} (${String(context.weekday ?? "")})`,
@@ -232,12 +239,21 @@ Deno.serve(async (req: Request) => {
     { role: "user", parts: [{ text: message }] },
   ];
 
-  const chatRes = await callGemini(apiKey, systemPrompt, contents, 0.45);
+  const chatRes = await callGemini(apiKey, systemPrompt, contents, 0.3);
   if (!chatRes.ok) return jsonResponse({ error: chatRes.error, code: chatRes.code }, chatRes.status);
 
+  // Normalize single `action` or array `actions` (capped at 25 actions)
+  const rawActions = Array.isArray(chatRes.parsed.actions)
+    ? chatRes.parsed.actions
+    : chatRes.parsed.action
+      ? [chatRes.parsed.action]
+      : [];
+  const actions = rawActions.filter((a: unknown) => a && typeof a === "object").slice(0, 25);
+
   return jsonResponse({
-    reply: (typeof chatRes.parsed.reply === "string" && chatRes.parsed.reply) || "Done.",
-    action: chatRes.parsed.action ?? null,
+    reply: (typeof chatRes.parsed.reply === "string" && chatRes.parsed.reply) || "Processing your request...",
+    actions,
+    action: actions.length === 1 ? actions[0] : null,
     model: chatRes.model,
     source: "gemini",
   });
